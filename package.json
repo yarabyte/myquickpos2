@@ -24,7 +24,7 @@
     "db:generate": "prisma generate",
     "db:seed": "tsx scripts/seed-local.ts",
     "admin:reset": "tsx scripts/admin-reset.ts",
-    "prepare": "husky"
+    "prepare": "husky || true"
   },
   "lint-staged": {
     "*.{ts,tsx,mjs,js,jsx}": [

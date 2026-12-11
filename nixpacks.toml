@@ -1,5 +1,11 @@
 [phases.setup]
-nixPkgs = ["nodejs_22", "pnpm"]
+# openssl : Prisma ; python3/gcc/gnumake : argon2 (natif)
+nixPkgs = ["nodejs_22", "pnpm", "openssl", "python3", "gcc", "gnumake"]
+
+[variables]
+# Évite l’échec de `prepare: husky` hors dépôt git local
+HUSKY = "0"
+NIXPACKS_NODE_VERSION = "22"
 
 [phases.install]
 cmds = ["pnpm install --frozen-lockfile"]
@@ -14,6 +20,8 @@ cmds = [
 cmd = "pnpm start"
 
 # Coolify
+# - Variables runtime + « Available at Buildtime » : DATABASE_URL, AUTH_SECRET,
+#   OTP_PEPPER, APP_URL, S3_*, WASENDER_*, NODE_ENV=production
 # - Pré-déploiement : pnpm exec prisma migrate deploy
 # - Processus web    : pnpm start  (= node .next/standalone/server.js)
 # - Processus worker : pnpm worker
