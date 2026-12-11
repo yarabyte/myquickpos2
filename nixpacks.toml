@@ -11,9 +11,10 @@ NIXPACKS_NODE_VERSION = "22"
 cmds = ["pnpm install --frozen-lockfile"]
 
 [phases.build]
+# Next.js 16 refuse `next build` si NODE_ENV=development (souvent injecté par Coolify).
 cmds = [
   "pnpm exec prisma generate",
-  "pnpm build",
+  "NODE_ENV=production pnpm build",
 ]
 
 [start]
