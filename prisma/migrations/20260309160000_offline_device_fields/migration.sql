@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Device" ADD COLUMN IF NOT EXISTS "stationCode" TEXT NOT NULL DEFAULT 'POS';
+ALTER TABLE "Device" ADD COLUMN IF NOT EXISTS "ephemeralManagerPinHash" TEXT;
+ALTER TABLE "Device" ADD COLUMN IF NOT EXISTS "ephemeralManagerPinExpiresAt" TIMESTAMP(3);

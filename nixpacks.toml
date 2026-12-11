@@ -1,0 +1,20 @@
+[phases.setup]
+nixPkgs = ["nodejs_22", "pnpm"]
+
+[phases.install]
+cmds = ["pnpm install --frozen-lockfile"]
+
+[phases.build]
+cmds = [
+  "pnpm exec prisma generate",
+  "pnpm build",
+]
+
+[start]
+cmd = "pnpm start"
+
+# Coolify
+# - Pré-déploiement : pnpm exec prisma migrate deploy
+# - Processus web    : pnpm start  (= node .next/standalone/server.js)
+# - Processus worker : pnpm worker
+# - Healthcheck      : GET /api/health

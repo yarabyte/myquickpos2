@@ -1,0 +1,1250 @@
+"use client";
+
+import { Gift, LogOut, QrCode, Sparkles, Ticket, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import QRCode from "qrcode";
+import { toast } from "sonner";
+import {
+  completeCustomerSignupAction,
+  deleteMyAccountAction,
+  getCustomerMeAction,
+  logoutCustomerAction,
+  requestCustomerOtpAction,
+  updateMyConsentsAction,
+  updateMyProfileAction,
+  verifyCustomerLoginAction,
+} from "@/app/actions/customer-auth";
+import {
+  getMyLoyaltyAction,
+  offerGiftAction,
+} from "@/app/actions/customer-vouchers";
+import {
+  ClientFooterNav,
+  type ClientTab,
+} from "@/components/app/client-footer-nav";
+import { useConfirm } from "@/components/app/confirm-dialog";
+import { OtpInput } from "@/components/app/otp-input";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { fr } from "@/i18n/fr";
+import { cn } from "@/lib/utils";
+
+type Step = "boot" | "phone" | "otp" | "signup" | "home" | "qr";
+
+type Me = {
+  id: string;
+  customerNumber: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  birthDay: number | null;
+  birthMonth: number | null;
+  loyaltyConsent: boolean;
+  marketingConsent: boolean;
+  qrToken: string;
+};
+
+type VoucherRow = {
+  id: string;
+  productName: string;
+  status: string;
+  effectiveStatus: string;
+  kind?: string;
+  publicToken: string;
+  expiresAt: Date | string | null;
+  transferredOnce: boolean;
+  redeemedTicketId?: string | null;
+};
+
+function voucherStatusLabel(status: string): string {
+  return (
+    fr.client.voucherStatus[status as keyof typeof fr.client.voucherStatus] ??
+    status
+  );
+}
+
+function voucherStatusClass(status: string): string {
+  switch (status) {
+    case "ACTIVE":
+      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-400";
+    case "REDEEMED":
+      return "border-border bg-muted text-muted-foreground";
+    case "EXPIRED":
+    case "CANCELLED":
+      return "border-destructive/20 bg-destructive/5 text-destructive";
+    case "TRANSFER_PENDING":
+      return "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-400";
+    case "PENDING_PAYMENT":
+      return "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-400";
+    default:
+      return "";
+  }
+}
+
+type ClientSpaceProps = {
+  /** Prefill from WhatsApp deep link `/c?p=+237…`. */
+  initialPhone?: string;
+};
+
+function initials(first?: string | null, last?: string | null): string {
+  const a = (first ?? "").trim().charAt(0);
+  const b = (last ?? "").trim().charAt(0);
+  return `${a}${b}`.toUpperCase() || "?";
+}
+
+function ConsentRow({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => {
+        onChange(!checked);
+      }}
+      className={cn(
+        "border-border flex min-h-12 w-full items-start gap-3 rounded-xl border px-3 py-3 text-left text-sm transition-colors",
+        "hover:bg-muted/40 active:bg-muted/60 disabled:opacity-50",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+          checked
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-input bg-background",
+        )}
+        aria-hidden
+      >
+        {checked ? (
+          <svg viewBox="0 0 12 12" className="size-3" fill="none">
+            <path
+              d="M2.5 6.5 5 9l4.5-5.5"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : null}
+      </span>
+      <span className="leading-snug">{label}</span>
+    </button>
+  );
+}
+
+export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
+  const confirm = useConfirm();
+  const [step, setStep] = useState<Step>("boot");
+  const [phone, setPhone] = useState(initialPhone);
+  const [code, setCode] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [birthDay, setBirthDay] = useState("");
+  const [birthMonth, setBirthMonth] = useState("");
+  const [loyaltyConsent, setLoyaltyConsent] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [isNew, setIsNew] = useState(false);
+  const [loyaltyBalance, setLoyaltyBalance] = useState(0);
+  const [towardNext, setTowardNext] = useState(0);
+  const [loyaltyNeeded, setLoyaltyNeeded] = useState(0);
+  const [vouchers, setVouchers] = useState<VoucherRow[]>([]);
+  const [tab, setTab] = useState<ClientTab>("home");
+  const [voucherFilter, setVoucherFilter] = useState<"active" | "history">(
+    "active",
+  );
+  const [voucherQrId, setVoucherQrId] = useState<string | null>(null);
+  const [voucherQrUrl, setVoucherQrUrl] = useState<string | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    firstName: "",
+    lastName: "",
+    birthDay: "",
+    birthMonth: "",
+  });
+  const [giftPhone, setGiftPhone] = useState("");
+  const [giftName, setGiftName] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
+  const [giftFor, setGiftFor] = useState<string | null>(null);
+
+  function toE164Gift(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const candidate = trimmed.startsWith("+")
+      ? trimmed
+      : trimmed.startsWith("237")
+        ? `+${trimmed}`
+        : `+237${trimmed.replace(/^0+/, "")}`;
+    // Lightweight E.164 Cameroon check — full normalize server-side
+    if (!/^\+[1-9]\d{7,14}$/.test(candidate)) return null;
+    return candidate;
+  }
+
+  function loadLoyalty() {
+    startTransition(async () => {
+      const loy = await getMyLoyaltyAction();
+      if (loy.ok) {
+        setLoyaltyBalance(loy.balance);
+        setTowardNext(loy.towardNext);
+        setLoyaltyNeeded(loy.rule?.x ?? 0);
+        setVouchers(
+          loy.vouchers.map((v) => ({
+            ...v,
+            effectiveStatus:
+              "effectiveStatus" in v && typeof v.effectiveStatus === "string"
+                ? v.effectiveStatus
+                : v.status,
+          })),
+        );
+      }
+    });
+  }
+
+  function syncProfileForm(customer: Me) {
+    setProfileForm({
+      firstName: customer.firstName ?? "",
+      lastName: customer.lastName ?? "",
+      birthDay: customer.birthDay ? String(customer.birthDay) : "",
+      birthMonth: customer.birthMonth ? String(customer.birthMonth) : "",
+    });
+  }
+
+  useEffect(() => {
+    startTransition(async () => {
+      const res = await getCustomerMeAction();
+      if (res.ok) {
+        setMe(res.customer);
+        syncProfileForm(res.customer);
+        setStep("home");
+        loadLoyalty();
+        return;
+      }
+      setStep("phone");
+    });
+  }, []);
+
+  const voucherQrRow = useMemo(() => {
+    if (!voucherQrId) return null;
+    const row = vouchers.find((v) => v.id === voucherQrId);
+    if (!row || row.effectiveStatus !== "ACTIVE") return null;
+    return row;
+  }, [voucherQrId, vouchers]);
+
+  useEffect(() => {
+    if (!voucherQrRow) return;
+    let cancelled = false;
+    void QRCode.toDataURL(voucherQrRow.publicToken, {
+      width: 360,
+      margin: 2,
+      errorCorrectionLevel: "M",
+    }).then((url) => {
+      if (!cancelled) setVoucherQrUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [voucherQrRow]);
+
+  const activeVouchers = useMemo(
+    () =>
+      vouchers.filter((v) =>
+        ["ACTIVE", "PENDING_PAYMENT", "TRANSFER_PENDING"].includes(
+          v.effectiveStatus,
+        ),
+      ),
+    [vouchers],
+  );
+  const historyVouchers = useMemo(
+    () =>
+      vouchers.filter((v) =>
+        ["REDEEMED", "EXPIRED", "CANCELLED"].includes(v.effectiveStatus),
+      ),
+    [vouchers],
+  );
+  const visibleVouchers =
+    voucherFilter === "active" ? activeVouchers : historyVouchers;
+
+  useEffect(() => {
+    if (step !== "qr" || !me?.qrToken) return;
+    let cancelled = false;
+    void QRCode.toDataURL(me.qrToken, {
+      width: 280,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    }).then((url) => {
+      if (!cancelled) setQrDataUrl(url);
+    });
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<unknown> };
+    };
+    let lock: { release: () => Promise<void> } | null = null;
+    void nav.wakeLock
+      ?.request("screen")
+      .then((l) => {
+        lock = l as { release: () => Promise<void> };
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      void lock?.release();
+    };
+  }, [step, me?.qrToken]);
+
+  function sendOtp() {
+    setError(null);
+    startTransition(async () => {
+      const res = await requestCustomerOtpAction({ phone });
+      if ("status" in res && res.status === 429) {
+        setError("Trop de demandes. Réessayez plus tard.");
+        return;
+      }
+      setIsNew(true);
+      setCode("");
+      setStep("otp");
+    });
+  }
+
+  function verifyOtp(otpCode: string) {
+    if (pending || otpCode.length !== 6) return;
+    setError(null);
+    startTransition(async () => {
+      const login = await verifyCustomerLoginAction({ phone, code: otpCode });
+      if (login.ok) {
+        const meRes = await getCustomerMeAction();
+        if (meRes.ok) {
+          setMe(meRes.customer);
+          syncProfileForm(meRes.customer);
+          setTab("home");
+          setStep("home");
+          loadLoyalty();
+          return;
+        }
+      }
+      if (
+        !login.ok &&
+        (login.reason === "INVALID" || login.reason === "EXPIRED")
+      ) {
+        setError("Code invalide ou expiré.");
+        setCode("");
+        return;
+      }
+      setStep("signup");
+      setIsNew(true);
+    });
+  }
+
+  function onOtpChange(next: string) {
+    setCode(next);
+    setError(null);
+    if (next.length === 6) {
+      verifyOtp(next);
+    }
+  }
+
+  function completeSignup() {
+    setError(null);
+    startTransition(async () => {
+      const day = birthDay ? Number.parseInt(birthDay, 10) : undefined;
+      const month = birthMonth ? Number.parseInt(birthMonth, 10) : undefined;
+      const res = await completeCustomerSignupAction({
+        phone,
+        code,
+        firstName,
+        lastName,
+        ...(day !== undefined ? { birthDay: day } : {}),
+        ...(month !== undefined ? { birthMonth: month } : {}),
+        loyaltyConsent,
+        marketingConsent,
+      });
+      if (!res.ok) {
+        setError(fr.common.error);
+        return;
+      }
+      const nextMe: Me = {
+        id: res.customerId,
+        customerNumber: res.customerNumber,
+        firstName,
+        lastName,
+        birthDay: day ?? null,
+        birthMonth: month ?? null,
+        loyaltyConsent,
+        marketingConsent,
+        qrToken: res.qrToken,
+      };
+      setMe(nextMe);
+      syncProfileForm(nextMe);
+      setTab("home");
+      setStep("qr");
+    });
+  }
+
+  function updateConsent(
+    field: "loyaltyConsent" | "marketingConsent",
+    value: boolean,
+  ) {
+    if (!me) return;
+    setMe({ ...me, [field]: value });
+    startTransition(async () => {
+      try {
+        await updateMyConsentsAction(
+          field === "loyaltyConsent"
+            ? { loyalty: value }
+            : { marketing: value },
+        );
+        toast.success(fr.client.consentSaved);
+      } catch {
+        setMe({ ...me, [field]: !value });
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  const shell =
+    "mx-auto flex min-h-dvh w-full max-w-md flex-col bg-muted/30 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6";
+
+  if (step === "boot") {
+    return (
+      <main className={shell}>
+        <div className="flex flex-1 flex-col justify-center gap-4 py-12">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+        </div>
+      </main>
+    );
+  }
+
+  if (step === "qr" && me) {
+    return (
+      <main className="bg-background flex min-h-dvh flex-col items-center justify-center gap-5 px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="space-y-1 text-center">
+          <p className="text-muted-foreground text-sm">{fr.client.myNumber}</p>
+          <p className="text-3xl font-semibold tracking-tight tabular-nums">
+            {me.customerNumber}
+          </p>
+          <p className="text-muted-foreground text-xs">{fr.client.qrHint}</p>
+        </div>
+        <div className="border-border rounded-2xl border bg-white p-4 shadow-sm">
+          {qrDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- data URL QR
+            <img
+              src={qrDataUrl}
+              alt="QR code client"
+              className="size-[min(70vw,280px)]"
+              width={280}
+              height={280}
+            />
+          ) : (
+            <div className="flex size-[min(70vw,280px)] items-center justify-center">
+              <p className="text-muted-foreground text-sm">
+                {fr.common.loading}
+              </p>
+            </div>
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-12 w-full max-w-xs"
+          onClick={() => {
+            setStep("home");
+          }}
+        >
+          {fr.common.back}
+        </Button>
+      </main>
+    );
+  }
+
+  if (step === "home" && me) {
+    const needed = loyaltyNeeded > 0 ? loyaltyNeeded : 0;
+    const progressPct =
+      needed > 0 ? Math.min(100, Math.round((towardNext / needed) * 100)) : 0;
+    const displayName =
+      `${me.firstName ?? ""} ${me.lastName ?? ""}`.trim() || fr.client.welcome;
+
+    return (
+      <main
+        className={cn(
+          shell,
+          "gap-5 pb-[calc(4.5rem+max(0.75rem,env(safe-area-inset-bottom)))]",
+        )}
+      >
+        {tab === "home" ? (
+          <>
+            <header className="flex items-center gap-3 pt-2">
+              <span
+                className="bg-primary text-primary-foreground flex size-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+                aria-hidden
+              >
+                {initials(me.firstName, me.lastName)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <h1 className="truncate text-xl font-semibold tracking-tight">
+                  {fr.client.hello.replace(
+                    "{name}",
+                    me.firstName?.trim() || displayName,
+                  )}
+                </h1>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className="font-mono tabular-nums">
+                    {me.customerNumber ?? "—"}
+                  </Badge>
+                </div>
+              </div>
+            </header>
+
+            <Button
+              type="button"
+              className="min-h-14 w-full gap-2 text-base"
+              onClick={() => {
+                setStep("qr");
+              }}
+            >
+              <QrCode className="size-5" aria-hidden />
+              {fr.client.showQr}
+            </Button>
+
+            <section className="border-border bg-card space-y-3 rounded-2xl border p-4 shadow-sm">
+              <div className="flex items-center gap-2">
+                <Sparkles className="text-primary size-4" aria-hidden />
+                <h2 className="text-sm font-semibold">{fr.client.loyalty}</h2>
+              </div>
+              {needed > 0 ? (
+                <>
+                  <div className="flex items-end justify-between gap-2">
+                    <div>
+                      <p className="text-muted-foreground text-xs">
+                        {fr.client.loyaltyBalance}
+                      </p>
+                      <p className="text-2xl font-semibold tabular-nums tracking-tight">
+                        {loyaltyBalance}
+                      </p>
+                    </div>
+                    <p className="text-muted-foreground max-w-[14rem] text-right text-xs leading-snug">
+                      {fr.client.loyaltyProgress
+                        .replace("{current}", String(towardNext))
+                        .replace("{needed}", String(needed))}
+                    </p>
+                  </div>
+                  <div
+                    className="bg-muted h-2.5 overflow-hidden rounded-full"
+                    role="progressbar"
+                    aria-valuenow={towardNext}
+                    aria-valuemin={0}
+                    aria-valuemax={needed}
+                  >
+                    <div
+                      className="bg-primary h-full rounded-full transition-[width] duration-500"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  {fr.client.loyaltyEmpty}
+                </p>
+              )}
+            </section>
+
+            {activeVouchers.length > 0 ? (
+              <button
+                type="button"
+                className="border-border bg-card hover:bg-muted/40 flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left shadow-sm transition-colors"
+                onClick={() => {
+                  setTab("vouchers");
+                  setVoucherFilter("active");
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <Ticket className="text-primary size-4" aria-hidden />
+                  <span className="text-sm font-semibold">
+                    {fr.client.vouchers}
+                  </span>
+                </div>
+                <Badge className="tabular-nums">{activeVouchers.length}</Badge>
+              </button>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === "vouchers" ? (
+          <section className="space-y-4 pt-2">
+            <header className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {fr.client.vouchers}
+              </h1>
+              <p className="text-muted-foreground text-sm">
+                {fr.client.vouchersEmptyHint}
+              </p>
+            </header>
+
+            <div
+              className="bg-muted grid grid-cols-2 gap-1 rounded-xl p-1"
+              role="tablist"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={voucherFilter === "active"}
+                className={cn(
+                  "h-10 rounded-lg text-sm font-medium transition-colors",
+                  voucherFilter === "active"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground",
+                )}
+                onClick={() => {
+                  setVoucherFilter("active");
+                }}
+              >
+                {fr.client.vouchersActiveFilter}
+                {activeVouchers.length > 0 ? ` (${activeVouchers.length})` : ""}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={voucherFilter === "history"}
+                className={cn(
+                  "h-10 rounded-lg text-sm font-medium transition-colors",
+                  voucherFilter === "history"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground",
+                )}
+                onClick={() => {
+                  setVoucherFilter("history");
+                }}
+              >
+                {fr.client.vouchersHistoryFilter}
+                {historyVouchers.length > 0
+                  ? ` (${historyVouchers.length})`
+                  : ""}
+              </button>
+            </div>
+
+            {visibleVouchers.length === 0 ? (
+              <div className="border-border flex flex-col items-center gap-1 rounded-2xl border border-dashed py-10 text-center">
+                <Gift
+                  className="text-muted-foreground size-8 opacity-50"
+                  aria-hidden
+                />
+                <p className="text-sm font-medium">{fr.client.vouchersEmpty}</p>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {visibleVouchers.map((v) => {
+                  const status = v.effectiveStatus;
+                  const canGift = !v.transferredOnce && status === "ACTIVE";
+                  const canShowQr = status === "ACTIVE";
+                  return (
+                    <li
+                      key={v.id}
+                      className="border-border bg-card space-y-3 rounded-2xl border p-4 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-sm font-semibold leading-snug">
+                            {v.productName}
+                          </p>
+                          {v.kind ? (
+                            <p className="text-muted-foreground text-xs">
+                              {fr.client.voucherKind[
+                                v.kind as keyof typeof fr.client.voucherKind
+                              ] ?? v.kind}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "shrink-0 text-[10px]",
+                            voucherStatusClass(status),
+                          )}
+                        >
+                          {voucherStatusLabel(status)}
+                        </Badge>
+                      </div>
+                      {v.expiresAt ? (
+                        <p className="text-muted-foreground text-xs tabular-nums">
+                          Exp. {String(v.expiresAt).slice(0, 10)}
+                        </p>
+                      ) : null}
+
+                      {canShowQr ? (
+                        <div className="space-y-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="min-h-11 w-full gap-1.5"
+                            onClick={() => {
+                              setVoucherQrId((id) =>
+                                id === v.id ? null : v.id,
+                              );
+                            }}
+                          >
+                            <QrCode className="size-4" aria-hidden />
+                            {voucherQrId === v.id
+                              ? fr.client.voucherHideQr
+                              : fr.client.voucherShowQr}
+                          </Button>
+                          {voucherQrId === v.id &&
+                          voucherQrRow?.id === v.id &&
+                          voucherQrUrl ? (
+                            <div className="flex justify-center rounded-xl bg-white p-3">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={voucherQrUrl}
+                                alt={fr.client.giftVoucherQrAlt}
+                                className="size-48"
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {canGift ? (
+                        giftFor === v.id ? (
+                          <form
+                            className="border-border bg-muted/20 space-y-3 rounded-xl border p-3"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const e164 = toE164Gift(giftPhone);
+                              if (!e164) {
+                                toast.error(fr.client.giftInvalidPhone);
+                                return;
+                              }
+                              const name = giftName.trim();
+                              if (!name) {
+                                toast.error(fr.client.giftFail);
+                                return;
+                              }
+                              startTransition(async () => {
+                                const res = await offerGiftAction({
+                                  voucherId: v.id,
+                                  toPhone: e164,
+                                  toName: name,
+                                  ...(giftMessage.trim()
+                                    ? { message: giftMessage.trim() }
+                                    : {}),
+                                });
+                                if (res.ok) {
+                                  setGiftPhone("");
+                                  setGiftName("");
+                                  setGiftMessage("");
+                                  setGiftFor(null);
+                                  toast.success(fr.client.giftOk);
+                                  loadLoyalty();
+                                } else {
+                                  toast.error(fr.client.giftFail);
+                                }
+                              });
+                            }}
+                          >
+                            <div className="space-y-1">
+                              <p className="text-sm font-semibold">
+                                {fr.client.giftOfferTitle}
+                              </p>
+                              <p className="text-muted-foreground text-xs leading-relaxed">
+                                {fr.client.giftOfferHint}
+                              </p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor={`gift-name-${v.id}`}>
+                                {fr.client.giftName}
+                              </Label>
+                              <Input
+                                id={`gift-name-${v.id}`}
+                                className="min-h-11"
+                                placeholder={fr.client.giftNamePlaceholder}
+                                value={giftName}
+                                onChange={(e) => {
+                                  setGiftName(e.target.value);
+                                }}
+                                autoComplete="given-name"
+                                required
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor={`gift-phone-${v.id}`}>
+                                {fr.client.giftPhone}
+                              </Label>
+                              <div className="flex gap-2">
+                                <span className="bg-muted text-muted-foreground flex items-center rounded-md px-3 text-sm tabular-nums">
+                                  +237
+                                </span>
+                                <Input
+                                  id={`gift-phone-${v.id}`}
+                                  className="min-h-11 min-w-0 flex-1"
+                                  placeholder={fr.client.giftPhonePlaceholder}
+                                  value={giftPhone}
+                                  onChange={(e) => {
+                                    setGiftPhone(e.target.value);
+                                  }}
+                                  inputMode="tel"
+                                  autoComplete="tel"
+                                  required
+                                />
+                              </div>
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor={`gift-msg-${v.id}`}>
+                                {fr.client.giftMessage}
+                              </Label>
+                              <Input
+                                id={`gift-msg-${v.id}`}
+                                className="min-h-11"
+                                placeholder={fr.client.giftMessagePlaceholder}
+                                value={giftMessage}
+                                onChange={(e) => {
+                                  setGiftMessage(e.target.value);
+                                }}
+                                maxLength={200}
+                              />
+                            </div>
+                            <div className="flex gap-2 pt-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-11 flex-1"
+                                onClick={() => {
+                                  setGiftFor(null);
+                                  setGiftPhone("");
+                                  setGiftName("");
+                                  setGiftMessage("");
+                                }}
+                              >
+                                {fr.client.giftCancel}
+                              </Button>
+                              <Button
+                                type="submit"
+                                className="min-h-11 flex-1 gap-1.5"
+                                disabled={pending}
+                              >
+                                <Gift className="size-3.5" aria-hidden />
+                                {fr.client.giftOffer}
+                              </Button>
+                            </div>
+                          </form>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 w-full gap-1.5"
+                            onClick={() => {
+                              setGiftFor(v.id);
+                              setGiftPhone("");
+                              setGiftName("");
+                              setGiftMessage("");
+                            }}
+                          >
+                            <Gift className="size-3.5" aria-hidden />
+                            {fr.client.giftOffer}
+                          </Button>
+                        )
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null}
+
+        {tab === "account" ? (
+          <section className="space-y-4 pt-2">
+            <header className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {fr.client.accountTitle}
+              </h1>
+              <p className="text-muted-foreground text-sm">
+                {fr.client.accountHint}
+              </p>
+            </header>
+
+            <form
+              className="border-border bg-card space-y-3 rounded-2xl border p-4 shadow-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const day = profileForm.birthDay
+                  ? Number.parseInt(profileForm.birthDay, 10)
+                  : null;
+                const month = profileForm.birthMonth
+                  ? Number.parseInt(profileForm.birthMonth, 10)
+                  : null;
+                startTransition(async () => {
+                  const res = await updateMyProfileAction({
+                    firstName: profileForm.firstName.trim(),
+                    lastName: profileForm.lastName.trim(),
+                    birthDay: day,
+                    birthMonth: month,
+                  });
+                  if (!res.ok) {
+                    toast.error(fr.common.error);
+                    return;
+                  }
+                  setMe((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          firstName: res.customer.firstName,
+                          lastName: res.customer.lastName,
+                          birthDay: res.customer.birthDay,
+                          birthMonth: res.customer.birthMonth,
+                        }
+                      : prev,
+                  );
+                  toast.success(fr.client.accountSaved);
+                });
+              }}
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="profile-first">{fr.client.firstName}</Label>
+                <Input
+                  id="profile-first"
+                  className="min-h-11"
+                  value={profileForm.firstName}
+                  onChange={(e) => {
+                    setProfileForm((s) => ({
+                      ...s,
+                      firstName: e.target.value,
+                    }));
+                  }}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="profile-last">{fr.client.lastName}</Label>
+                <Input
+                  id="profile-last"
+                  className="min-h-11"
+                  value={profileForm.lastName}
+                  onChange={(e) => {
+                    setProfileForm((s) => ({
+                      ...s,
+                      lastName: e.target.value,
+                    }));
+                  }}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{fr.client.birthday}</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    className="min-h-11"
+                    inputMode="numeric"
+                    placeholder="Jour"
+                    value={profileForm.birthDay}
+                    onChange={(e) => {
+                      setProfileForm((s) => ({
+                        ...s,
+                        birthDay: e.target.value,
+                      }));
+                    }}
+                  />
+                  <Input
+                    className="min-h-11"
+                    inputMode="numeric"
+                    placeholder="Mois"
+                    value={profileForm.birthMonth}
+                    onChange={(e) => {
+                      setProfileForm((s) => ({
+                        ...s,
+                        birthMonth: e.target.value,
+                      }));
+                    }}
+                  />
+                </div>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {fr.client.myNumber}{" "}
+                <span className="text-foreground font-mono tabular-nums">
+                  {me.customerNumber ?? "—"}
+                </span>
+              </p>
+              <Button
+                type="submit"
+                className="min-h-11 w-full"
+                disabled={pending}
+              >
+                {fr.client.accountSave}
+              </Button>
+            </form>
+
+            <section className="space-y-2">
+              <h2 className="px-0.5 text-sm font-semibold">
+                {fr.client.preferences}
+              </h2>
+              <ConsentRow
+                label={fr.client.loyaltyConsent}
+                checked={me.loyaltyConsent}
+                disabled={pending}
+                onChange={(value) => {
+                  updateConsent("loyaltyConsent", value);
+                }}
+              />
+              <ConsentRow
+                label={fr.client.marketingConsent}
+                checked={me.marketingConsent}
+                disabled={pending}
+                onChange={(value) => {
+                  updateConsent("marketingConsent", value);
+                }}
+              />
+            </section>
+
+            <div className="flex flex-col gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-12 w-full"
+                disabled={pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    await logoutCustomerAction();
+                    setMe(null);
+                    setTab("home");
+                    setStep("phone");
+                  });
+                }}
+              >
+                <LogOut className="size-4" aria-hidden />
+                {fr.client.logout}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive hover:text-destructive min-h-11 w-full"
+                disabled={pending}
+                onClick={() => {
+                  void (async () => {
+                    const ok = await confirm({
+                      title: fr.client.deleteConfirmTitle,
+                      description: fr.client.deleteConfirmDescription,
+                      confirmLabel: fr.client.deleteAccount,
+                      tone: "danger",
+                    });
+                    if (!ok) return;
+                    startTransition(async () => {
+                      await deleteMyAccountAction();
+                      setMe(null);
+                      setTab("home");
+                      setStep("phone");
+                    });
+                  })();
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden />
+                {fr.client.deleteAccount}
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
+        <ClientFooterNav
+          active={tab}
+          onChange={(next) => {
+            setTab(next);
+            setGiftFor(null);
+            setVoucherQrId(null);
+          }}
+          vouchersBadge={activeVouchers.length}
+        />
+      </main>
+    );
+  }
+
+  return (
+    <main className={cn(shell, "gap-6")}>
+      <header className="space-y-2 pt-6">
+        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          MyQuickPOS
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight">
+          {fr.client.title}
+        </h1>
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          {fr.client.authSubtitle}
+        </p>
+      </header>
+
+      <div className="border-border bg-card space-y-5 rounded-2xl border p-4 shadow-sm sm:p-5">
+        {step === "phone" ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendOtp();
+            }}
+          >
+            {initialPhone ? (
+              <p className="bg-muted/60 text-muted-foreground rounded-lg px-3 py-2 text-sm">
+                {fr.client.deepLinkHint}
+              </p>
+            ) : null}
+            <div className="space-y-1.5">
+              <Label htmlFor="client-phone">{fr.client.phoneLabel}</Label>
+              <Input
+                id="client-phone"
+                className="min-h-12 text-base"
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                }}
+                placeholder={fr.client.phonePlaceholder}
+                inputMode="tel"
+                autoComplete="tel"
+                required
+              />
+            </div>
+            <Button
+              type="submit"
+              className="min-h-12 w-full text-base"
+              disabled={pending || phone.trim().length < 8}
+            >
+              {fr.client.sendOtp}
+            </Button>
+          </form>
+        ) : null}
+
+        {step === "otp" ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              verifyOtp(code);
+            }}
+          >
+            <div className="space-y-2">
+              <Label>{fr.client.otpSentHint}</Label>
+              <OtpInput
+                value={code}
+                onChange={onOtpChange}
+                disabled={pending}
+              />
+            </div>
+            <Button
+              type="submit"
+              className="min-h-12 w-full text-base"
+              disabled={pending || code.length !== 6}
+            >
+              {fr.client.verify}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11"
+              disabled={pending}
+              onClick={() => {
+                setStep("phone");
+                setCode("");
+                setError(null);
+              }}
+            >
+              {fr.common.back}
+            </Button>
+          </form>
+        ) : null}
+
+        {step === "signup" && isNew ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              completeSignup();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="signup-first">{fr.client.firstName}</Label>
+              <Input
+                id="signup-first"
+                className="min-h-12"
+                value={firstName}
+                onChange={(e) => {
+                  setFirstName(e.target.value);
+                }}
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="signup-last">{fr.client.lastName}</Label>
+              <Input
+                id="signup-last"
+                className="min-h-12"
+                value={lastName}
+                onChange={(e) => {
+                  setLastName(e.target.value);
+                }}
+                required
+              />
+            </div>
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 text-sm font-medium">
+                {fr.client.birthday}
+              </legend>
+              <div className="flex gap-2">
+                <Input
+                  className="min-h-12 w-20"
+                  placeholder="JJ"
+                  value={birthDay}
+                  onChange={(e) => {
+                    setBirthDay(e.target.value);
+                  }}
+                  inputMode="numeric"
+                  aria-label="Jour"
+                />
+                <Input
+                  className="min-h-12 w-20"
+                  placeholder="MM"
+                  value={birthMonth}
+                  onChange={(e) => {
+                    setBirthMonth(e.target.value);
+                  }}
+                  inputMode="numeric"
+                  aria-label="Mois"
+                />
+              </div>
+            </fieldset>
+            <ConsentRow
+              label={fr.client.loyaltyConsent}
+              checked={loyaltyConsent}
+              onChange={setLoyaltyConsent}
+            />
+            <ConsentRow
+              label={fr.client.marketingConsent}
+              checked={marketingConsent}
+              onChange={setMarketingConsent}
+            />
+            <Button
+              type="submit"
+              className="min-h-12 w-full text-base"
+              disabled={pending}
+            >
+              {fr.client.continue}
+            </Button>
+          </form>
+        ) : null}
+
+        {error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </main>
+  );
+}

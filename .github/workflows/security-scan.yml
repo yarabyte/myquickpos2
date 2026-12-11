@@ -1,0 +1,37 @@
+name: Security scans (stubs)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: OWASP ZAP baseline (requires ZAP_TARGET)
+        env:
+          ZAP_TARGET: ${{ secrets.ZAP_TARGET }}
+        run: |
+          if [ -z "$ZAP_TARGET" ]; then
+            echo "ZAP_TARGET secret non défini — stub OK (configurer la préprod)."
+            exit 0
+          fi
+          docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t "$ZAP_TARGET" -I
+
+  k6-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: k6 smoke (requires K6_BASE_URL)
+        env:
+          K6_BASE_URL: ${{ secrets.K6_BASE_URL }}
+        run: |
+          if [ -z "$K6_BASE_URL" ]; then
+            echo "K6_BASE_URL secret non défini — stub OK."
+            exit 0
+          fi
+          docker run --rm -v "$PWD:/src" grafana/k6:latest run \
+            -e BASE_URL="$K6_BASE_URL" /src/load/k6-smoke.js

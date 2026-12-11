@@ -1,0 +1,244 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { v7 as uuidv7 } from "uuid";
+import { resetEnvCache } from "@/lib/env";
+import { can, Permission, Role } from "@/lib/rbac";
+import { PrintJobKind, PrintJobStatus } from "@/server/domain/print-payload";
+import { openSession, closeSession } from "@/server/services/cash-session";
+import { createCategory, createProduct } from "@/server/services/catalog";
+import { addOrderLine, openOrder, sendOrder } from "@/server/services/orders";
+import { collectPayment } from "@/server/services/payments";
+import {
+  ackPrintJob,
+  createReportZPrintJob,
+  failPrintJob,
+  reprintTicket,
+} from "@/server/services/print-jobs";
+import { createZone, createTable } from "@/server/services/tables";
+import { hashPin } from "@/server/services/pin";
+import {
+  getTestDatabase,
+  resetPosTables,
+  type TestDatabase,
+} from "../helpers/db";
+import { validEnvFixture } from "../helpers/env";
+
+describe("print jobs", () => {
+  let db: TestDatabase;
+  let cashierId: string;
+  let waiterId: string;
+  let productId: string;
+  let tableId: string;
+
+  beforeAll(async () => {
+    for (const [k, v] of Object.entries(validEnvFixture())) {
+      process.env[k] = v;
+    }
+    resetEnvCache();
+    db = await getTestDatabase();
+  }, 180_000);
+
+  afterAll(async () => {
+    await db.stop();
+  });
+
+  beforeEach(async () => {
+    const p = db.prisma;
+    await resetPosTables(p);
+    await p.user.deleteMany();
+    await p.settings.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        name: "Restaurant Test",
+        legalName: "Test SARL",
+        niu: "M1",
+        address: "Douala",
+        receiptFooter: "Merci",
+      },
+      update: {
+        name: "Restaurant Test",
+        legalName: "Test SARL",
+        niu: "M1",
+        address: "Douala",
+        receiptFooter: "Merci",
+      },
+    });
+
+    const pinHash = await hashPin("1234");
+    const cashier = await p.user.create({
+      data: {
+        phone: "+237600000011",
+        firstName: "Caisse",
+        lastName: "Print",
+        role: "CASHIER",
+        pinHash,
+      },
+    });
+    const waiter = await p.user.create({
+      data: {
+        phone: "+237600000012",
+        firstName: "Serveuse",
+        lastName: "Print",
+        role: "WAITER",
+        pinHash,
+      },
+    });
+    cashierId = cashier.id;
+    waiterId = waiter.id;
+
+    const zone = await createZone(p, { name: "Z" });
+    const table = await createTable(p, {
+      zoneId: zone.id,
+      number: 1,
+      seats: 2,
+    });
+    tableId = table.id;
+    const cat = await createCategory(p, { name: "Buffets" });
+    const product = await createProduct(p, {
+      categoryId: cat.id,
+      name: "Buffet",
+      priceTtc: 5000,
+      kind: "BUFFET",
+    });
+    productId = product.id;
+  });
+
+  async function paidTicket() {
+    const orderId = uuidv7();
+    await openOrder(db.prisma, {
+      id: orderId,
+      tableId,
+      outlet: "SALLE",
+      covers: 1,
+      waiterId,
+    });
+    await addOrderLine(db.prisma, {
+      orderId,
+      productId,
+      qty: 1,
+      expectedVersion: 1,
+    });
+    await sendOrder(db.prisma, { orderId, expectedVersion: 2 });
+    const session = await openSession(db.prisma, {
+      openedBy: cashierId,
+      openingFloat: 0,
+    });
+    const result = await collectPayment(db.prisma, {
+      orderId,
+      cashSessionId: session.id,
+      actorId: cashierId,
+      payments: [{ method: "CASH", amount: 5000, idempotencyKey: uuidv7() }],
+    });
+    return { ...result, sessionId: session.id };
+  }
+
+  it("RBAC : serveuse ne peut pas reprint", () => {
+    expect(
+      can(
+        { id: waiterId, role: Role.WAITER, isActive: true },
+        Permission.TICKET_REPRINT,
+      ),
+    ).toBe(false);
+    expect(
+      can(
+        { id: cashierId, role: Role.CASHIER, isActive: true },
+        Permission.TICKET_REPRINT,
+      ),
+    ).toBe(true);
+  });
+
+  it("collectPayment crée un PrintJob RECEIPT avec payload complet", async () => {
+    const result = await paidTicket();
+    expect(result.print).toBeDefined();
+    expect(result.print?.kind).toBe(PrintJobKind.RECEIPT);
+    expect(result.print?.openDrawer).toBe(true);
+    const payload = result.print?.payload as {
+      restaurantName: string;
+      lines: unknown[];
+      fiscalNumber: number;
+    };
+    expect(payload.restaurantName).toBe("Restaurant Test");
+    expect(payload.lines.length).toBeGreaterThan(0);
+    expect(payload.fiscalNumber).toBe(result.fiscalNumber);
+
+    const printJobId = result.print?.printJobId;
+    expect(printJobId).toBeTruthy();
+    const job = await db.prisma.printJob.findUnique({
+      where: { id: printJobId ?? "" },
+    });
+    expect(job?.status).toBe(PrintJobStatus.PENDING);
+    expect(job?.kind).toBe(PrintJobKind.RECEIPT);
+  });
+
+  it("reprint crée un job DUPLICATE et écrit l'audit", async () => {
+    const result = await paidTicket();
+    const reprint = await reprintTicket(db.prisma, {
+      ticketId: result.ticketId,
+      actorId: cashierId,
+    });
+    expect(reprint.kind).toBe(PrintJobKind.DUPLICATE);
+    expect((reprint.payload as { duplicate?: boolean }).duplicate).toBe(true);
+
+    const audits = await db.prisma.auditLog.findMany({
+      where: { action: "ticket.reprint", entityId: result.ticketId },
+    });
+    expect(audits.length).toBe(1);
+  });
+
+  it("ack et fail mettent à jour le statut", async () => {
+    const result = await paidTicket();
+    const jobId = result.print?.printJobId;
+    expect(jobId).toBeTruthy();
+    if (!jobId) throw new Error("missing printJobId");
+    const ack = await ackPrintJob(db.prisma, { printJobId: jobId });
+    expect(ack).toEqual({ ok: true });
+    const sent = await db.prisma.printJob.findUnique({ where: { id: jobId } });
+    expect(sent?.status).toBe(PrintJobStatus.SENT);
+    expect(sent?.sentAt).toBeTruthy();
+
+    const again = await ackPrintJob(db.prisma, { printJobId: jobId });
+    expect(again).toEqual({ ok: false, reason: "ALREADY_SENT" });
+
+    const reprint = await reprintTicket(db.prisma, {
+      ticketId: result.ticketId,
+      actorId: cashierId,
+    });
+    const failed = await failPrintJob(db.prisma, {
+      printJobId: reprint.printJobId,
+    });
+    expect(failed).toEqual({ ok: true });
+    const row = await db.prisma.printJob.findUnique({
+      where: { id: reprint.printJobId },
+    });
+    expect(row?.status).toBe(PrintJobStatus.FAILED);
+  });
+
+  it("clôture + createReportZPrintJob crée un PrintJob REPORT_Z", async () => {
+    const { sessionId } = await paidTicket();
+    const closed = await closeSession(db.prisma, {
+      sessionId,
+      closedBy: cashierId,
+      countedCash: 5000,
+    });
+    const print = await createReportZPrintJob(db.prisma, {
+      sessionId: closed.id,
+      openedAt: closed.openedAt,
+      closedAt: closed.closedAt,
+      openingFloat: closed.openingFloat,
+      ticketCount: closed.reportZ.ticketCount,
+      totalTtc: closed.reportZ.totalTtc,
+      discountTotal: closed.reportZ.discountTotal,
+      voidLineCount: closed.reportZ.voidLineCount,
+      byMethod: closed.reportZ.byMethod as Record<string, number>,
+      expectedCash: closed.reportZ.expectedCash,
+      countedCash: closed.countedCash,
+      variance: closed.variance,
+    });
+    expect(print.kind).toBe(PrintJobKind.REPORT_Z);
+    const job = await db.prisma.printJob.findUnique({
+      where: { id: print.printJobId },
+    });
+    expect(job?.ticketId).toBeNull();
+    expect(job?.kind).toBe(PrintJobKind.REPORT_Z);
+  });
+});

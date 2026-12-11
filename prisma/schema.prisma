@@ -1,0 +1,1063 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  WAITER
+  CASHIER
+  MANAGER
+  ADMIN
+  CUSTOMER
+}
+
+enum OtpPurpose {
+  STAFF_LOGIN
+  CUSTOMER_LOGIN
+  CUSTOMER_SIGNUP
+  SETUP_ADMIN
+}
+
+enum DeviceKind {
+  TABLET
+  POS
+}
+
+/// Singleton restaurant settings (id always "default").
+model Settings {
+  id                   String    @id @default("default")
+  name                 String    @default("MyQuickPOS")
+  logoUrl              String?
+  logoMonoUrl          String?
+  primary              String    @default("#18181b")
+  secondary            String    @default("#f4f4f5")
+  accent               String    @default("#2563eb")
+  legalName            String?
+  niu                  String?
+  rccm                 String?
+  address              String?
+  phone                String?
+  taxRegime            String?
+  vatRateBps           Int       @default(1925)
+  receiptFooter        String?
+  invoicePrefix        String    @default("FAC")
+  customerNumberPrefix String    @default("MQ")
+  idleLockSeconds      Int       @default(300)
+  /// Local hour (Africa/Douala) for birthday WhatsApp job.
+  birthdayHour         Int       @default(9)
+  prepaidVoucherValidityDays Int @default(90)
+  /// Reminder day offsets after due date, JSON number[] e.g. [0,7,15]
+  invoiceReminderOffsets Json @default("[0,7,15]")
+  installCompletedAt   DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}
+
+model User {
+  id             String         @id @default(cuid())
+  /// App-facing E.164 phone (source of truth for staff CRM / OTP métier).
+  phone          String         @unique
+  /// Better Auth phone-number plugin fields (kept in sync with `phone`).
+  phoneNumber         String?  @unique
+  phoneNumberVerified Boolean  @default(false)
+  firstName      String
+  lastName       String
+  role           Role
+  pinHash        String?
+  isActive       Boolean        @default(true)
+  failedPinCount Int            @default(0)
+  lockedUntil    DateTime?
+  /// Better Auth optional fields
+  name           String?
+  email          String?        @unique
+  emailVerified  Boolean        @default(false)
+  image          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+  sessions       Session[]
+  accounts       Account[]
+  recoveryCodes  RecoveryCode[]
+  elevations     ElevationToken[] @relation("ElevationManager")
+  devices        DeviceUser[]
+  customer       Customer?
+
+  @@index([role, isActive])
+}
+
+enum ConsentType {
+  LOYALTY
+  MARKETING
+}
+
+enum ConsentSource {
+  SIGNUP
+  PREFERENCES
+  STOP
+  STAFF
+  IMPORT
+}
+
+enum OutboundMessageStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELLED
+}
+
+enum CustomerSource {
+  SELF_SIGNUP
+  STAFF_EXPRESS
+  IMPORT
+}
+
+model Customer {
+  id             String         @id @default(cuid())
+  userId         String?        @unique
+  phone          String         @unique
+  firstName      String?
+  lastName       String?
+  birthDay       Int?
+  birthMonth     Int?
+  customerNumber String?        @unique
+  source         CustomerSource @default(SELF_SIGNUP)
+  tags           String[]       @default([])
+  /// Legacy quick flags — source of truth is Consent rows.
+  marketingConsentAt DateTime?
+  loyaltyConsentAt   DateTime?
+  anonymizedAt   DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+  user           User?          @relation(fields: [userId], references: [id])
+  consents       Consent[]
+  loyaltyLedger  LoyaltyLedger[]
+  vouchersOwned  Voucher[]      @relation("VoucherOwner")
+  transfersFrom  VoucherTransfer[] @relation("TransferFrom")
+  birthdaysSent  BirthdaySend[]
+  orders         Order[]
+
+  @@index([lastName, firstName])
+  @@index([createdAt])
+  @@index([birthMonth, birthDay])
+}
+
+model Consent {
+  id         String        @id @default(cuid())
+  customerId String
+  type       ConsentType
+  granted    Boolean
+  version    String
+  at         DateTime      @default(now())
+  source     ConsentSource
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, type, at])
+}
+
+model MessageTemplate {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  body      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OutboundMessage {
+  id            String                @id @default(cuid())
+  to            String
+  templateKey   String?
+  body          String
+  /// Public image URL for Wasender image messages (e.g. gift QR).
+  imageUrl      String?
+  variables     Json?
+  priority      Int                   @default(1)
+  status        OutboundMessageStatus @default(QUEUED)
+  attempts      Int                   @default(0)
+  nextAttemptAt DateTime              @default(now())
+  providerId    String?
+  error         String?
+  requiresMarketingConsent Boolean    @default(false)
+  campaignId    String?
+  campaign      Campaign?             @relation(fields: [campaignId], references: [id])
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  sentAt        DateTime?
+
+  @@index([status, priority, nextAttemptAt])
+  @@index([to, createdAt])
+  @@index([providerId])
+  @@index([campaignId, status])
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+model Campaign {
+  id              String         @id @default(cuid())
+  name            String
+  body            String
+  imageUrl        String?
+  status          CampaignStatus @default(DRAFT)
+  /// JSON SegmentFilter: tags?, inactiveDays?, birthdayMonth?
+  segment         Json           @default("{}")
+  recipientCount  Int            @default(0)
+  scheduledFor    DateTime?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  messages        OutboundMessage[]
+
+  @@index([status, scheduledFor])
+  @@index([createdAt])
+}
+
+model InboundEvent {
+  id              String   @id @default(cuid())
+  providerEventId String   @unique
+  type            String
+  payload         Json
+  processedAt     DateTime?
+  createdAt       DateTime @default(now())
+
+  @@index([type, createdAt])
+}
+
+/// Singleton WhatsApp send queue / token-bucket state (id always "default").
+model WhatsAppQueueState {
+  id              String    @id @default("default")
+  tokens          Float     @default(20)
+  capacity        Int       @default(20)
+  ratePerMinute   Int       @default(20)
+  lastRefillAt    DateTime  @default(now())
+  sentToday       Int       @default(0)
+  dailyCap        Int       @default(2000)
+  dayKey          String    @default("")
+  paused          Boolean   @default(false)
+  pausedReason    String?
+  pausedAt        DateTime?
+  sessionConnected Boolean  @default(true)
+  campaignStartHour Int     @default(8)
+  campaignEndHour   Int     @default(20)
+  alertSentAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+}
+
+/// Singleton Wasender WhatsApp session for this restaurant instance.
+model WasenderSession {
+  id                 String   @id @default("default")
+  providerSessionId  Int
+  name               String
+  phone              String
+  /// AES-GCM sealed session API key (never plaintext).
+  apiKeyEnc          String
+  /// AES-GCM sealed webhook secret (never plaintext).
+  webhookSecretEnc   String
+  /// NEED_SCAN | connected | disconnected | logged_out | …
+  status             String   @default("NEED_SCAN")
+  lastQrAt           DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model CustomerNumberSequence {
+  id    String @id @default("default")
+  value Int    @default(0)
+}
+
+model OtpChallenge {
+  id         String     @id @default(cuid())
+  phone      String
+  codeHash   String
+  purpose    OtpPurpose
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+  @@index([ip, createdAt])
+}
+
+model Device {
+  id                            String       @id @default(cuid())
+  name                          String
+  kind                          DeviceKind
+  tokenHash                     String       @unique
+  stationCode                   String       @default("POS")
+  isActive                      Boolean      @default(true)
+  lastSeenAt                    DateTime?
+  ephemeralManagerPinHash       String?
+  ephemeralManagerPinExpiresAt  DateTime?
+  createdAt                     DateTime     @default(now())
+  updatedAt                     DateTime     @updatedAt
+  users                         DeviceUser[]
+  pairings                      DevicePairing[]
+}
+
+model DeviceUser {
+  deviceId String
+  userId   String
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, userId])
+}
+
+model DevicePairing {
+  id        String     @id @default(cuid())
+  codeHash  String     @unique
+  kind      DeviceKind
+  name      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  deviceId  String?
+  device    Device?    @relation(fields: [deviceId], references: [id])
+  createdAt DateTime   @default(now())
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model ElevationToken {
+  id        String    @id @default(cuid())
+  managerId String
+  manager   User      @relation("ElevationManager", fields: [managerId], references: [id])
+  action    String
+  entityId  String
+  amount    Int?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([managerId, createdAt])
+}
+
+/// Append-only audit trail. UPDATE/DELETE blocked by DB trigger.
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  validatorId String?
+  deviceId    String?
+  ip          String?
+  action      String
+  entityType  String?
+  entityId    String?
+  before      Json?
+  after       Json?
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+}
+
+/// Idempotent offline sync operations (client-generated UUID v7 as id).
+model SyncOperation {
+  id          String    @id
+  deviceId    String
+  userId      String?
+  type        String
+  payload     Json
+  status      String    @default("PENDING")
+  error       String?
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([deviceId, status])
+  @@index([status, createdAt])
+}
+
+
+enum ProductKind {
+  STANDARD
+  BUFFET
+}
+
+enum ProductOutlet {
+  SALLE
+  BAR
+  BOTH
+}
+
+enum TableStatus {
+  FREE
+  OCCUPIED
+  BILL_REQUESTED
+}
+
+enum OrderOutlet {
+  SALLE
+  BAR
+}
+
+enum OrderStatus {
+  OPEN
+  SENT
+  PAID
+  VOID
+}
+
+enum OrderLineStatus {
+  DRAFT
+  SENT
+  VOIDED
+}
+
+enum DiscountScope {
+  LINE
+  ORDER
+}
+
+enum DiscountType {
+  PERCENT
+  AMOUNT
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  ORANGE_MONEY
+  MTN_MOMO
+  VOUCHER
+  LOYALTY
+  COMPANY_ACCOUNT
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  sortOrder Int       @default(0)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Product {
+  id           String           @id @default(cuid())
+  categoryId   String
+  category     Category         @relation(fields: [categoryId], references: [id])
+  name         String
+  priceTtc     Int
+  vatRateBp    Int              @default(1925)
+  kind         ProductKind      @default(STANDARD)
+  outlet       ProductOutlet    @default(BOTH)
+  isAvailable  Boolean          @default(true)
+  sortOrder    Int              @default(0)
+  deletedAt    DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  options      ProductOption[]
+  orderLines   OrderLine[]
+  vouchers     Voucher[]
+
+  @@index([categoryId, sortOrder])
+  @@index([isAvailable, deletedAt])
+}
+
+model ProductOption {
+  id           String    @id @default(cuid())
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name         String
+  priceDeltaTtc Int      @default(0)
+  sortOrder    Int       @default(0)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([productId, sortOrder])
+}
+
+model Zone {
+  id        String    @id @default(cuid())
+  name      String
+  sortOrder Int       @default(0)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  tables    Table[]
+}
+
+model Table {
+  id        String      @id @default(cuid())
+  zoneId    String
+  zone      Zone        @relation(fields: [zoneId], references: [id])
+  number    Int
+  seats     Int         @default(4)
+  status    TableStatus @default(FREE)
+  deletedAt DateTime?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  orders    Order[]
+
+  @@unique([zoneId, number])
+  @@index([status])
+}
+
+model Order {
+  id             String      @id
+  tableId        String?
+  table          Table?      @relation(fields: [tableId], references: [id])
+  outlet         OrderOutlet
+  covers         Int         @default(1)
+  waiterId       String
+  customerId     String?
+  customer       Customer?   @relation(fields: [customerId], references: [id])
+  companyId      String?
+  company        Company?    @relation(fields: [companyId], references: [id])
+  reservationId  String?     @unique
+  reservation    Reservation? @relation(fields: [reservationId], references: [id])
+  barAccountName String?
+  /// Independent party on a shared table, e.g. "Groupe 1".
+  partyLabel     String?
+  /// Set when this party requested the bill (table BILL_REQUESTED only if all parties did).
+  billRequestedAt DateTime?
+  /// When true, order is charged to company account (not cash-settled at POS).
+  onCompanyAccount Boolean   @default(false)
+  /// Set when included in a GROUPED invoice.
+  groupedInvoiceId String?
+  groupedInvoice   Invoice?  @relation("GroupedOrders", fields: [groupedInvoiceId], references: [id])
+  status         OrderStatus @default(OPEN)
+  version        Int         @default(1)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  lines          OrderLine[]
+  discounts      Discount[]
+  ticket         Ticket?
+  payments       Payment[]
+
+  @@index([status, updatedAt])
+  @@index([tableId, status])
+  @@index([outlet, status])
+  @@index([customerId])
+  @@index([companyId, onCompanyAccount, status])
+  @@index([groupedInvoiceId])
+}
+
+model OrderLine {
+  id         String          @id @default(cuid())
+  orderId    String
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id])
+  qty        Int
+  unitPrice  Int
+  vatRateBp  Int
+  options    Json?
+  comment    String?
+  status     OrderLineStatus @default(DRAFT)
+  sentAt     DateTime?
+  voidedBy   String?
+  voidReason String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  discounts  Discount[]
+
+  @@index([orderId, status])
+}
+
+model Discount {
+  id            String        @id @default(cuid())
+  orderId       String
+  order         Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderLineId   String?
+  orderLine     OrderLine?    @relation(fields: [orderLineId], references: [id])
+  scope         DiscountScope
+  type          DiscountType
+  value         Int
+  amountApplied Int           @default(0)
+  approvedBy    String?
+  createdAt     DateTime      @default(now())
+
+  @@index([orderId])
+}
+
+model CashSession {
+  id           String    @id @default(cuid())
+  openedBy     String
+  openingFloat Int
+  openedAt     DateTime  @default(now())
+  closedBy     String?
+  closedAt     DateTime?
+  countedCash  Int?
+  expectedCash Int?
+  variance     Int?
+  reportZJson  Json?
+  tickets      Ticket[]
+
+  @@index([closedAt])
+}
+
+model Ticket {
+  id                String      @id @default(cuid())
+  fiscalNumber      Int         @unique
+  provisionalNumber String?
+  orderId           String      @unique
+  order             Order       @relation(fields: [orderId], references: [id])
+  cashSessionId     String
+  cashSession       CashSession @relation(fields: [cashSessionId], references: [id])
+  totalHt           Int
+  totalVat          Int
+  totalTtc          Int
+  vatBreakdown      Json
+  isDuplicate       Boolean     @default(false)
+  createdAt         DateTime    @default(now())
+  payments          Payment[]
+
+  @@index([cashSessionId])
+  @@index([createdAt])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  ticketId       String
+  ticket         Ticket        @relation(fields: [ticketId], references: [id])
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id])
+  method         PaymentMethod
+  amount         Int
+  reference      String?
+  voucherId      String?
+  voucher        Voucher?      @relation(fields: [voucherId], references: [id])
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([ticketId])
+  @@index([orderId])
+  @@index([voucherId])
+}
+
+enum LoyaltyCountMode {
+  PER_COVER
+  PER_VISIT
+}
+
+model LoyaltyRule {
+  id                 String           @id @default(cuid())
+  version            Int              @unique
+  x                  Int
+  y                  Int
+  eligibleProductIds String[]
+  rewardValidityDays Int              @default(30)
+  countMode          LoyaltyCountMode @default(PER_COVER)
+  countVouchers      Boolean          @default(false)
+  activeFrom         DateTime         @default(now())
+  createdAt          DateTime         @default(now())
+}
+
+enum LoyaltyLedgerReason {
+  PURCHASE
+  REWARD_ISSUED
+  ADJUSTMENT
+}
+
+model LoyaltyLedger {
+  id          String              @id @default(cuid())
+  customerId  String
+  customer    Customer            @relation(fields: [customerId], references: [id])
+  delta       Int
+  reason      LoyaltyLedgerReason
+  ticketId    String?
+  ruleVersion Int
+  note        String?
+  actorId     String?
+  createdAt   DateTime            @default(now())
+
+  @@unique([ticketId, reason])
+  @@index([customerId, createdAt])
+}
+
+enum VoucherKind {
+  PREPAID
+  LOYALTY_REWARD
+}
+
+enum VoucherStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  TRANSFER_PENDING
+  REDEEMED
+  EXPIRED
+  CANCELLED
+}
+
+model Voucher {
+  id                String        @id @default(cuid())
+  codeHash          String        @unique
+  publicToken       String        @unique
+  kind              VoucherKind
+  productId         String
+  product           Product       @relation(fields: [productId], references: [id])
+  status            VoucherStatus @default(PENDING_PAYMENT)
+  ownerCustomerId   String?
+  owner             Customer?     @relation("VoucherOwner", fields: [ownerCustomerId], references: [id])
+  purchasedTicketId String?
+  expiresAt         DateTime?
+  redeemedTicketId  String?
+  transferredOnce   Boolean       @default(false)
+  priceTtcSnapshot  Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  transfers         VoucherTransfer[]
+  payments          Payment[]
+
+  @@index([ownerCustomerId, status])
+  @@index([status, expiresAt])
+  @@index([publicToken])
+}
+
+enum VoucherTransferStatus {
+  PENDING
+  ACCEPTED
+  CANCELLED
+  EXPIRED
+}
+
+model VoucherTransfer {
+  id             String                @id @default(cuid())
+  voucherId      String
+  voucher        Voucher               @relation(fields: [voucherId], references: [id])
+  fromCustomerId String
+  fromCustomer   Customer              @relation("TransferFrom", fields: [fromCustomerId], references: [id])
+  toPhone        String
+  tokenHash      String                @unique
+  status         VoucherTransferStatus @default(PENDING)
+  expiresAt      DateTime
+  acceptedById   String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([voucherId, status])
+  @@index([toPhone, status])
+}
+
+model BirthdaySend {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  year       Int
+  sentAt     DateTime @default(now())
+
+  @@unique([customerId, year])
+}
+
+model PrintJob {
+  id        String    @id @default(cuid())
+  /// RECEIPT | DUPLICATE | REPORT_Z | VOUCHER
+  kind      String    @default("RECEIPT")
+  ticketId  String?
+  payload   Json
+  /// PENDING | SENT | FAILED
+  status    String    @default("PENDING")
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([kind, createdAt])
+}
+
+// --- Lot 5: companies / quotes / invoices / reservations ---
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REFUSED
+  EXPIRED
+}
+
+enum ReservationStatus {
+  TENTATIVE
+  CONFIRMED
+  SEATED
+  CANCELLED
+  NO_SHOW
+}
+
+enum InvoiceType {
+  DEPOSIT
+  FINAL
+  GROUPED
+  CREDIT_NOTE
+}
+
+enum InvoiceStatus {
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum ReminderChannel {
+  WHATSAPP
+  EMAIL
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  SENT
+  CANCELLED
+  FAILED
+}
+
+model Company {
+  id               String           @id @default(cuid())
+  legalName        String
+  niu              String?
+  address          String?
+  paymentTermsDays Int              @default(30)
+  creditLimit      Int?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  contacts         CompanyContact[]
+  quotes           Quote[]
+  reservations     Reservation[]
+  invoices         Invoice[]
+  orders           Order[]
+
+  @@index([legalName])
+  @@index([deletedAt])
+}
+
+model CompanyContact {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String
+  email     String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([phone])
+}
+
+model Quote {
+  id          String      @id @default(cuid())
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  status      QuoteStatus @default(DRAFT)
+  validUntil  DateTime
+  version     Int         @default(1)
+  notes       String?
+  totalHt     Int         @default(0)
+  totalVat    Int         @default(0)
+  totalTtc    Int         @default(0)
+  vatRateBps  Int         @default(1925)
+  createdById String?
+  sentAt      DateTime?
+  acceptedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  lines       QuoteLine[]
+  reservation Reservation?
+
+  @@index([companyId, status])
+  @@index([status, validUntil])
+}
+
+model QuoteLine {
+  id        String  @id @default(cuid())
+  quoteId   String
+  quote     Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  label     String
+  productId String?
+  qty       Int
+  unitPrice Int
+  vatRateBp Int
+  sortOrder Int     @default(0)
+
+  @@index([quoteId])
+}
+
+model Reservation {
+  id          String            @id @default(cuid())
+  companyId   String
+  company     Company           @relation(fields: [companyId], references: [id])
+  quoteId     String?           @unique
+  quote       Quote?            @relation(fields: [quoteId], references: [id])
+  date        DateTime          @db.Date
+  slot        String
+  covers      Int
+  zoneId      String?
+  tableIds    Json?
+  status      ReservationStatus @default(TENTATIVE)
+  notes       String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  order       Order?
+
+  @@index([date, status])
+  @@index([companyId, date])
+}
+
+model Invoice {
+  id              String            @id @default(cuid())
+  number          String            @unique
+  companyId       String
+  company         Company           @relation(fields: [companyId], references: [id])
+  type            InvoiceType
+  quoteId         String?
+  /// For FINAL: related DEPOSIT invoice ids (JSON string[])
+  relatedInvoiceIds Json?
+  /// For CREDIT_NOTE: the cancelled / credited invoice
+  creditsInvoiceId String?
+  creditsInvoice   Invoice?         @relation("CreditNotes", fields: [creditsInvoiceId], references: [id])
+  creditNotes     Invoice[]         @relation("CreditNotes")
+  issueDate       DateTime          @default(now())
+  dueDate         DateTime
+  totalHt         Int
+  totalVat        Int
+  totalTtc        Int
+  vatBreakdown    Json?
+  status          InvoiceStatus     @default(ISSUED)
+  notes           String?
+  createdById     String?
+  createdAt       DateTime          @default(now())
+  lines           InvoiceLine[]
+  payments        InvoicePayment[]
+  reminders       Reminder[]
+  groupedOrders   Order[]           @relation("GroupedOrders")
+
+  @@index([companyId, status])
+  @@index([status, dueDate])
+  @@index([issueDate])
+}
+
+model InvoiceLine {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  label     String
+  qty       Int
+  unitPrice Int
+  vatRateBp Int
+  orderId   String?
+  sortOrder Int     @default(0)
+
+  @@index([invoiceId])
+}
+
+model InvoicePayment {
+  id             String   @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id])
+  amount         Int
+  method         PaymentMethod
+  reference      String?
+  paidAt         DateTime @default(now())
+  receiptNumber  String   @unique
+  idempotencyKey String   @unique
+  collectedById  String?
+  createdAt      DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+model Reminder {
+  id           String          @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  channel      ReminderChannel @default(WHATSAPP)
+  scheduledFor DateTime
+  sentAt       DateTime?
+  status       ReminderStatus  @default(SCHEDULED)
+  error        String?
+  createdAt    DateTime        @default(now())
+
+  @@index([status, scheduledFor])
+  @@index([invoiceId, status])
+}
+
+/// Annual invoice number sequence per prefix+year (e.g. FAC-2027).
+model InvoiceSequence {
+  id     String @id
+  year   Int
+  prefix String
+  last   Int    @default(0)
+
+  @@unique([prefix, year])
+}
+
+/// Buckets for rate-limiter-flexible (multi-instance safe).
+model RateLimiterFlexible {
+  key    String    @id
+  points Int
+  expire DateTime?
+
+  @@index([expire])
+}

@@ -30,8 +30,25 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files
+.env
+.env.*
+!.env.example
+
+# test / tooling
+/playwright-report/
+/test-results/
+/blob-report/
+/coverage/
+
+# uploads
+/public/uploads/
+
+# Serwist generated service worker
+/public/sw.js
+/public/sw.js.map
+/public/swe-worker*.js
+
 
 # vercel
 .vercel
@@ -39,3 +56,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Cursor local
+.cursor/
+
+
+# print-agent build/deps
+/apps/print-agent/node_modules/
+/apps/print-agent/dist/

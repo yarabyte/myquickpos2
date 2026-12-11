@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MyQuickPOS
 
-## Getting Started
+Application de gestion de restaurant (buffets, carte, caisse, fidélité WhatsApp).  
+Une instance par restaurant, déployée sur VPS via **Coolify** (Nixpacks).
 
-First, run the development server:
+## Prérequis
+
+- Node.js 22+, pnpm 9+
+- PostgreSQL 16+ (local ou Docker)
+- Docker (recommandé pour les tests d’intégration via Testcontainers)
+
+## Démarrage local
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+cp .env.example .env
+# Renseigner DATABASE_URL, AUTH_SECRET, OTP_PEPPER (≥32 car.), Wasender, APP_URL, S3_*
+
+pnpm install
+pnpm db:migrate:dev
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Healthcheck : [http://localhost:3000/api/health](http://localhost:3000/api/health)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Script                              | Description                                           |
+| ----------------------------------- | ----------------------------------------------------- |
+| `pnpm dev`                          | Serveur de développement                              |
+| `pnpm build` / `pnpm start`         | Build et run production                               |
+| `pnpm worker`                       | Processus worker (jobs pg-boss — stub pour l’instant) |
+| `pnpm typecheck`                    | TypeScript strict                                     |
+| `pnpm lint`                         | ESLint                                                |
+| `pnpm test`                         | Tests unitaires + couverture                          |
+| `pnpm test:int`                     | Tests d’intégration (PostgreSQL)                      |
+| `pnpm test:e2e`                     | Playwright (tablet / desktop / mobile)                |
+| `pnpm test:all`                     | unit + int + e2e                                      |
+| `pnpm db:migrate`                   | `prisma migrate deploy`                               |
+| `pnpm db:migrate:dev`               | Migration interactive                                 |
+| `pnpm admin:reset -- --phone +237…` | Réactive l’admin + régénère codes de secours          |
 
-## Learn More
+Première visite : `/setup` (si `installCompletedAt` est null), puis `/login`.
 
-To learn more about Next.js, take a look at the following resources:
+WhatsApp : `WASENDER_API_KEY` (+ `WASENDER_WEBHOOK_SECRET`) suffit pour les envois si la session existe déjà sur Wasender. Optionnel : `WASENDER_PERSONAL_ACCESS_TOKEN` pour créer / QR depuis `/admin/whatsapp` (clés alors stockées chiffrées en base).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Variables d’environnement
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Voir `.env.example` (sans valeurs). Obligatoires :
 
-## Deploy on Vercel
+- `DATABASE_URL`
+- `AUTH_SECRET` (≥ 32 caractères)
+- `OTP_PEPPER` (≥ 32 caractères)
+- `WASENDER_PERSONAL_ACCESS_TOKEN` (création / QR de session depuis `/admin/whatsapp`)
+- `WASENDER_API_KEY`, `WASENDER_WEBHOOK_SECRET` (optionnels — fallback tant qu’aucune session n’est créée en admin)
+- `APP_URL`
+- `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Pour les tests d’intégration sans Testcontainers : `TEST_DATABASE_URL`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Déploiement Coolify
+
+1. Build Nixpacks (`nixpacks.toml`) : `pnpm install` → `prisma generate` → `pnpm build`
+2. Pré-déploiement : `pnpm exec prisma migrate deploy`
+3. Processus :
+   - **web** : `pnpm start`
+   - **worker** : `pnpm worker`
+4. Healthcheck HTTP : `GET /api/health` (ping DB, réponse `{ "status": "ok" }` sans détail sensible)
+5. Secrets uniquement dans Coolify (jamais dans le dépôt)
+
+## Kit Cursor
+
+Les prompts (`prompts/`) et règles (`.cursor/rules/`) guident la construction lot par lot.  
+Lots livrés : socle A/B → Lot 1–5 → **Lot 6** (dashboard, stats, campagnes WhatsApp).  
+Lot suivant : `prompts/07-durcissement-recette.md`.
+
+### Agent d'impression
+
+Voir [`apps/print-agent/README.md`](apps/print-agent/README.md) — WebSocket `127.0.0.1:9123`, ESC/POS 80 mm.

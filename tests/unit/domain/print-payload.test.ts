@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import {
+  assembleReportZPayload,
+  assembleTicketPayload,
+  assembleVoucherTicketPayload,
+  paymentsIncludeCash,
+  ticketPayloadSchema,
+} from "@/server/domain/print-payload";
+
+describe("print-payload", () => {
+  const branding = {
+    restaurantName: "Buffet Douala",
+    legalName: "Buffet Douala SARL",
+    niu: "M0123",
+    address: "Akwa",
+    receiptFooter: "Merci",
+  };
+
+  it("assemble un ticket avec lignes non voidées et branding", () => {
+    const payload = assembleTicketPayload({
+      branding,
+      fiscalNumber: 42,
+      lines: [
+        { qty: 2, name: "Buffet", unitPrice: 6000 },
+        { qty: 1, name: "Annulé", unitPrice: 1000, status: "VOIDED" },
+      ],
+      totalHt: 10_000,
+      totalVat: 2000,
+      totalTtc: 12_000,
+      payments: [{ method: "CASH", amount: 12_000 }],
+      customerNumber: "MQ-1",
+      qrUrl: "https://example.com/c",
+      loyaltyHint: "Fidélité +1",
+    });
+
+    expect(payload.lines).toHaveLength(1);
+    expect(payload.lines[0]?.total).toBe(12_000);
+    expect(payload.restaurantName).toBe("Buffet Douala");
+    expect(payload.legalName).toBe("Buffet Douala SARL");
+    expect(payload.qrUrl).toBe("https://example.com/c");
+    expect(payload.duplicate).toBeUndefined();
+    expect(ticketPayloadSchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("marque DUPLICATA via duplicate", () => {
+    const payload = assembleTicketPayload({
+      branding: { restaurantName: "X" },
+      fiscalNumber: 1,
+      lines: [{ qty: 1, name: "A", unitPrice: 100 }],
+      totalHt: 84,
+      totalVat: 16,
+      totalTtc: 100,
+      payments: [{ method: "CARD", amount: 100, reference: "CB1" }],
+      duplicate: true,
+    });
+    expect(payload.duplicate).toBe(true);
+  });
+
+  it("assemble bons prépayés avec tokens masqués", () => {
+    const payload = assembleVoucherTicketPayload({
+      branding,
+      fiscalNumber: 7,
+      productName: "Bon buffet",
+      quantity: 2,
+      unitPrice: 5000,
+      totalTtc: 10_000,
+      totalHt: 8400,
+      totalVat: 1600,
+      voucherTokens: ["abcdefghijklmnop"],
+    });
+    expect(payload.lines.some((l) => l.name.includes("…"))).toBe(true);
+    expect(payload.totalTtc).toBe(10_000);
+  });
+
+  it("assemble rapport Z", () => {
+    const z = assembleReportZPayload({
+      branding,
+      sessionId: "sess-1",
+      openedAt: "2026-01-01T08:00:00.000Z",
+      closedAt: "2026-01-01T22:00:00.000Z",
+      openingFloat: 50_000,
+      ticketCount: 3,
+      totalTtc: 30_000,
+      discountTotal: 0,
+      voidLineCount: 1,
+      byMethod: { CASH: 20_000, CARD: 10_000 },
+      expectedCash: 70_000,
+      countedCash: 70_000,
+      variance: 0,
+    });
+    expect(z.ticketCount).toBe(3);
+    expect(z.byMethod.CASH).toBe(20_000);
+  });
+
+  it("détecte les espèces dans les paiements", () => {
+    expect(paymentsIncludeCash([{ method: "CASH" }])).toBe(true);
+    expect(paymentsIncludeCash([{ method: "CARD" }])).toBe(false);
+  });
+});

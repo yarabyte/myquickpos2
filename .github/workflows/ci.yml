@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: myquickpos
+          POSTGRES_PASSWORD: myquickpos
+          POSTGRES_DB: myquickpos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U myquickpos -d myquickpos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://myquickpos:myquickpos@localhost:5432/myquickpos_test
+      TEST_DATABASE_URL: postgresql://myquickpos:myquickpos@localhost:5432/myquickpos_test
+      AUTH_SECRET: "ci-auth-secret-at-least-32-chars-long"
+      OTP_PEPPER: "ci-otp-pepper-at-least-32-chars-long"
+      WASENDER_API_KEY: ci-wasender-key
+      WASENDER_WEBHOOK_SECRET: ci-wasender-webhook
+      APP_URL: http://127.0.0.1:3000
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: myquickpos-ci
+      S3_ACCESS_KEY_ID: ci-access
+      S3_SECRET_ACCESS_KEY: ci-secret
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Audit
+        run: pnpm audit --audit-level=high
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Prisma migrate
+        run: pnpm exec prisma migrate deploy
+
+      - name: Integration tests
+        run: pnpm test:int
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build
+        run: pnpm build
+
+      - name: E2E
+        run: pnpm test:e2e

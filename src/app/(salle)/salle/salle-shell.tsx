@@ -1,0 +1,1147 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+} from "react";
+import { Minus, Plus, Search } from "lucide-react";
+import { toast } from "sonner";
+import { v7 as uuidv7 } from "uuid";
+import {
+  addOrderLineAction,
+  listOpenOrdersAction,
+  openOrderAction,
+  removeDraftLineAction,
+  requestBillAction,
+  sendOrderAction,
+  updateLineQtyAction,
+  voidOrderLineAction,
+} from "@/app/actions/orders";
+import { verifyPinAction } from "@/app/actions/pin";
+import { useConfirm } from "@/components/app/confirm-dialog";
+import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
+import { CustomerIdentify } from "@/components/app/customer-identify";
+import { OfflineRuntime } from "@/components/app/offline-runtime";
+import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
+import { PinPad } from "@/components/app/pin-pad";
+import { ProductTile } from "@/components/app/product-tile";
+import { applyPendingSwUpdate } from "@/components/app/register-pwa";
+import { TableGrid, type TableGridItem } from "@/components/app/table-grid";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { playOrderSentSound } from "@/lib/ui-sound";
+import { cn } from "@/lib/utils";
+import { fr } from "@/i18n/fr";
+import type { Money } from "@/lib/money";
+import { MoneyDisplay } from "@/components/app/money-display";
+import { effectivePartyLabel } from "@/server/domain/party-label";
+import {
+  aggregateFloorSummary,
+  deriveFloorStatuses,
+  type FloorTableStatus,
+} from "@/server/domain/table-floor-status";
+import type {
+  PosCategory,
+  PosOrder,
+  PosProduct,
+  PosTable,
+} from "@/types/pos-ui";
+
+type Props = {
+  restaurantName: string;
+  tables: PosTable[];
+  categories: PosCategory[];
+  products: PosProduct[];
+};
+
+type PartyChoice = {
+  id: string;
+  partyLabel: string;
+  covers: number;
+  totalTtc: Money;
+  status: PosOrder["status"];
+  billRequested: boolean;
+};
+
+function mapServerOrder(raw: {
+  id: string;
+  tableId: string | null;
+  status: string;
+  version: number;
+  covers: number;
+  partyLabel?: string | null;
+  billRequestedAt?: Date | string | null;
+  table?: { number: number } | null;
+  lines: Array<{
+    id: string;
+    qty: number;
+    unitPrice: number;
+    status: string;
+    comment: string | null;
+    productId: string;
+    product: { name: string };
+    options?: unknown;
+  }>;
+}): PosOrder {
+  const lines = raw.lines.map((l) => {
+    const optionNames = Array.isArray(l.options)
+      ? (l.options as Array<{ name?: string }>)
+          .map((o) => o.name)
+          .filter((n): n is string => Boolean(n))
+      : undefined;
+    return {
+      id: l.id,
+      productId: l.productId,
+      qty: l.qty,
+      name: l.product.name,
+      unitPrice: l.unitPrice as Money,
+      lineTotal: (l.qty * l.unitPrice) as Money,
+      status: l.status as PosOrder["lines"][number]["status"],
+      comment: l.comment,
+      ...(optionNames && optionNames.length > 0
+        ? { options: optionNames }
+        : {}),
+    };
+  });
+  return {
+    id: raw.id,
+    tableId: raw.tableId,
+    ...(raw.table ? { tableNumber: raw.table.number } : {}),
+    status: raw.status as PosOrder["status"],
+    version: raw.version,
+    covers: raw.covers,
+    lines,
+    totalTtc: orderLinesTotal(lines),
+    ...(raw.partyLabel ? { partyLabel: raw.partyLabel } : {}),
+    billRequested: Boolean(raw.billRequestedAt),
+  };
+}
+
+export function SalleShell({
+  restaurantName,
+  tables,
+  categories,
+  products,
+}: Props) {
+  const [unlocked, setUnlocked] = useState(false);
+  const [pin, setPin] = useState("");
+  const [waiterName, setWaiterName] = useState("");
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [order, setOrder] = useState<PosOrder | null>(null);
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [covers, setCovers] = useState(2);
+  const [voidLineId, setVoidLineId] = useState<string | null>(null);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const [postSendOpen, setPostSendOpen] = useState(false);
+  /** Hide « Groupe 1 » when the table has a single party. */
+  const [partiesOnTable, setPartiesOnTable] = useState(1);
+  const [partyPickerTableId, setPartyPickerTableId] = useState<string | null>(
+    null,
+  );
+  const [partyChoices, setPartyChoices] = useState<PartyChoice[]>([]);
+  const [floorStatuses, setFloorStatuses] = useState<
+    Record<string, FloorTableStatus>
+  >(() =>
+    Object.fromEntries(
+      tables.map((t) => [
+        t.id,
+        t.status === "BILL_REQUESTED"
+          ? "BILL_REQUESTED"
+          : t.status === "OCCUPIED"
+            ? "OCCUPIED"
+            : "FREE",
+      ]),
+    ),
+  );
+  const [floorSummaries, setFloorSummaries] = useState<
+    Record<string, { totalTtc: Money; covers: number; articleCount: number }>
+  >({});
+  const [pending, startTransition] = useTransition();
+  const confirm = useConfirm();
+
+  const refreshFloorStatuses = useCallback(async () => {
+    try {
+      const openOrders = await listOpenOrdersAction({});
+      setFloorStatuses(
+        deriveFloorStatuses(
+          tables.map((t) => ({ id: t.id, status: t.status })),
+          openOrders.map((o) => ({
+            tableId: o.tableId,
+            status: o.status,
+            billRequested: Boolean(
+              (o as { billRequestedAt?: Date | string | null }).billRequestedAt,
+            ),
+          })),
+        ),
+      );
+      const perOrder = openOrders
+        .filter((o) => o.tableId)
+        .map((o) => {
+          const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
+          return {
+            tableId: o.tableId,
+            covers: o.covers,
+            totalTtc: activeLines.reduce(
+              (sum, l) => sum + l.qty * l.unitPrice,
+              0,
+            ),
+            articleCount: activeLines.reduce((n, l) => n + l.qty, 0),
+          };
+        });
+      const summaries: Record<
+        string,
+        { totalTtc: Money; covers: number; articleCount: number }
+      > = {};
+      for (const t of tables) {
+        const agg = aggregateFloorSummary(t.id, perOrder);
+        if (agg) {
+          summaries[t.id] = {
+            totalTtc: agg.totalTtc as Money,
+            covers: agg.covers,
+            articleCount: agg.articleCount,
+          };
+        }
+      }
+      setFloorSummaries(summaries);
+    } catch {
+      /* keep last known statuses */
+    }
+  }, [tables]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    if (selectedTableId) return;
+    const id = window.setTimeout(() => {
+      void refreshFloorStatuses();
+    }, 0);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [unlocked, selectedTableId, refreshFloorStatuses]);
+
+  const gridTables: TableGridItem[] = useMemo(
+    () =>
+      tables.map((t) => {
+        const summary = floorSummaries[t.id];
+        return {
+          id: t.id,
+          number: t.number,
+          seats: t.seats,
+          status: floorStatuses[t.id] ?? "FREE",
+          zoneName: t.zoneName,
+          ...(summary
+            ? {
+                totalTtc: summary.totalTtc,
+                covers: summary.covers,
+                articleCount: summary.articleCount,
+              }
+            : {}),
+        };
+      }),
+    [tables, floorStatuses, floorSummaries],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (categoryId && p.categoryId !== categoryId) return false;
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      return p.isAvailable;
+    });
+  }, [products, categoryId, search]);
+
+  const selectedTable = tables.find((t) => t.id === selectedTableId);
+  const activeItemCount =
+    order?.lines
+      .filter((l) => l.status !== "VOIDED")
+      .reduce((n, l) => n + l.qty, 0) ?? 0;
+  const draftItemCount =
+    order?.lines
+      .filter((l) => l.status === "DRAFT")
+      .reduce((n, l) => n + l.qty, 0) ?? 0;
+  const isAtCashier = order?.status === "SENT";
+
+  function unlockWithPin(nextPin: string) {
+    if (nextPin.length !== 4 || pending) return;
+    startTransition(async () => {
+      const result = await verifyPinAction({ pin: nextPin });
+      if (!result.ok) {
+        toast.error(
+          result.reason === "LOCKED"
+            ? fr.pin.locked
+            : result.reason === "INVALID"
+              ? "PIN incorrect"
+              : fr.common.error,
+        );
+        setPin("");
+        return;
+      }
+      setWaiterName(result.firstName);
+      setUnlocked(true);
+      setPin("");
+    });
+  }
+
+  function onPinChange(value: string) {
+    setPin(value);
+    if (value.length === 4) {
+      unlockWithPin(value);
+    }
+  }
+
+  function openCreatedOrder(
+    created: {
+      id: string;
+      tableId: string | null;
+      status: PosOrder["status"];
+      version: number;
+      covers: number;
+      partyLabel?: string | null;
+      table?: { number: number } | null;
+    },
+    tableId: string,
+    partyCount = 1,
+  ) {
+    setSelectedTableId(tableId);
+    setPartiesOnTable(partyCount);
+    setOrder({
+      id: created.id,
+      tableId: created.tableId,
+      ...(created.table ? { tableNumber: created.table.number } : {}),
+      status: created.status,
+      version: created.version,
+      covers: created.covers,
+      totalTtc: 0,
+      lines: [],
+      ...(created.partyLabel ? { partyLabel: created.partyLabel } : {}),
+    });
+    setCovers(created.covers);
+    setFloorStatuses((prev) => ({ ...prev, [tableId]: "OCCUPIED" }));
+    setPartyPickerTableId(null);
+    setPartyChoices([]);
+  }
+
+  function resumeParty(
+    raw: Parameters<typeof mapServerOrder>[0],
+    partyCount = 1,
+  ) {
+    const mapped = mapServerOrder(raw);
+    setSelectedTableId(mapped.tableId);
+    setPartiesOnTable(partyCount);
+    setOrder(mapped);
+    setCovers(mapped.covers ?? 2);
+    setPartyPickerTableId(null);
+    setPartyChoices([]);
+    if (mapped.status === "SENT") {
+      toast.message(fr.salle.orderResumed);
+    }
+  }
+
+  const showPartyLabel = partiesOnTable > 1;
+  const partySuffix = showPartyLabel
+    ? ` · ${effectivePartyLabel(order?.partyLabel)}`
+    : "";
+
+  function createPartyOnTable(tableId: string, partyCovers: number) {
+    const nextCount = partyChoices.length + 1;
+    startTransition(async () => {
+      try {
+        const id = uuidv7();
+        const created = await openOrderAction({
+          id,
+          tableId,
+          outlet: "SALLE",
+          covers: partyCovers,
+        });
+        openCreatedOrder(created, tableId, nextCount);
+      } catch {
+        toast.error(fr.common.error);
+        setSelectedTableId(null);
+        setOrder(null);
+        setPartyPickerTableId(null);
+      }
+    });
+  }
+
+  function selectTable(tableId: string) {
+    const table = tables.find((t) => t.id === tableId);
+    const defaultCovers = Math.min(Math.max(table?.seats ?? 2, 1), 12);
+    setCovers(defaultCovers);
+
+    startTransition(async () => {
+      try {
+        const openOrders = await listOpenOrdersAction({});
+        const parties = openOrders.filter(
+          (o) =>
+            o.tableId === tableId &&
+            (o.status === "OPEN" || o.status === "SENT"),
+        );
+        if (parties.length === 0) {
+          createPartyOnTable(tableId, defaultCovers);
+          return;
+        }
+        if (parties.length === 1) {
+          const only = parties[0];
+          if (only) resumeParty(only, 1);
+          return;
+        }
+        setPartyPickerTableId(tableId);
+        setPartyChoices(
+          parties.map((o) => {
+            const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
+            const totalTtc = activeLines.reduce(
+              (sum, l) => sum + l.qty * l.unitPrice,
+              0,
+            ) as Money;
+            return {
+              id: o.id,
+              partyLabel: effectivePartyLabel(
+                (o as { partyLabel?: string | null }).partyLabel,
+              ),
+              covers: o.covers,
+              totalTtc,
+              status: o.status as PosOrder["status"],
+              billRequested: Boolean(
+                (o as { billRequestedAt?: Date | string | null })
+                  .billRequestedAt,
+              ),
+            };
+          }),
+        );
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function pickExistingParty(orderId: string) {
+    const count = Math.max(partyChoices.length, 2);
+    startTransition(async () => {
+      try {
+        const openOrders = await listOpenOrdersAction({});
+        const found = openOrders.find((o) => o.id === orderId);
+        if (!found) {
+          toast.error(fr.common.error);
+          return;
+        }
+        resumeParty(found, count);
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function backToFloor() {
+    setSelectedTableId(null);
+    setOrder(null);
+    setTicketOpen(false);
+    setPostSendOpen(false);
+    setPartyPickerTableId(null);
+    setPartyChoices([]);
+    void refreshFloorStatuses();
+  }
+
+  function promoteDraftsLocally(prev: PosOrder): PosOrder {
+    const lines = prev.lines.map((l) =>
+      l.status === "DRAFT" ? { ...l, status: "SENT" as const } : l,
+    );
+    return {
+      ...prev,
+      status: "SENT",
+      version: prev.version + 1,
+      lines,
+      totalTtc: orderLinesTotal(lines),
+    };
+  }
+
+  function addProduct(product: PosProduct) {
+    if (!order) return;
+
+    const existingDraft = order.lines.find(
+      (l) =>
+        l.status === "DRAFT" &&
+        l.productId === product.id &&
+        (!l.options || l.options.length === 0),
+    );
+
+    if (existingDraft) {
+      changeQty(existingDraft.id, existingDraft.qty + 1);
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const line = await addOrderLineAction({
+          orderId: order.id,
+          productId: product.id,
+          qty: 1,
+          expectedVersion: order.version,
+        });
+        const lineTotal = line.qty * line.unitPrice;
+        setOrder((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            version: prev.version + 1,
+            totalTtc: (prev.totalTtc + lineTotal) as Money,
+            lines: [
+              ...prev.lines,
+              {
+                id: line.id,
+                productId: product.id,
+                qty: line.qty,
+                name: product.name,
+                unitPrice: line.unitPrice as Money,
+                lineTotal: lineTotal as Money,
+                status: "DRAFT",
+              },
+            ],
+          };
+        });
+        if (typeof navigator !== "undefined" && navigator.vibrate) {
+          navigator.vibrate(10);
+        }
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function changeQty(lineId: string, qty: number) {
+    if (!order || pending) return;
+    if (qty < 1) {
+      removeDraft(lineId);
+      return;
+    }
+
+    const previous = order;
+    const optimistic = {
+      ...order,
+      version: order.version + 1,
+      lines: order.lines.map((l) =>
+        l.id === lineId
+          ? {
+              ...l,
+              qty,
+              lineTotal: (qty * l.unitPrice) as Money,
+            }
+          : l,
+      ),
+    };
+    optimistic.totalTtc = orderLinesTotal(optimistic.lines);
+    setOrder(optimistic);
+
+    startTransition(async () => {
+      try {
+        await updateLineQtyAction({
+          orderId: previous.id,
+          lineId,
+          qty,
+          expectedVersion: previous.version,
+        });
+        if (typeof navigator !== "undefined" && navigator.vibrate) {
+          navigator.vibrate(8);
+        }
+      } catch {
+        setOrder(previous);
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function removeDraft(lineId: string) {
+    if (!order || pending) return;
+    const previous = order;
+    const optimistic = {
+      ...order,
+      version: order.version + 1,
+      lines: order.lines.filter((l) => l.id !== lineId),
+    };
+    optimistic.totalTtc = orderLinesTotal(optimistic.lines);
+    setOrder(optimistic);
+
+    startTransition(async () => {
+      try {
+        await removeDraftLineAction({
+          orderId: previous.id,
+          lineId,
+          expectedVersion: previous.version,
+        });
+      } catch {
+        setOrder(previous);
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function sendOrder() {
+    if (!order) return;
+    const wasRecall = order.status === "SENT";
+    const draftCount = draftItemCount;
+    startTransition(async () => {
+      try {
+        await sendOrderAction({
+          orderId: order.id,
+          expectedVersion: order.version,
+        });
+        playOrderSentSound();
+        if (typeof navigator !== "undefined" && navigator.vibrate) {
+          navigator.vibrate([20, 40, 20]);
+        }
+        const tableId = order.tableId;
+        setOrder((prev) => (prev ? promoteDraftsLocally(prev) : prev));
+        setTicketOpen(false);
+        setPostSendOpen(true);
+        if (tableId) {
+          setFloorStatuses((prev) => ({ ...prev, [tableId]: "AT_CASHIER" }));
+        }
+        toast.success(
+          wasRecall
+            ? fr.salle.articlesResent.replace("{n}", String(draftCount))
+            : fr.salle.orderSent,
+        );
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function requestBill() {
+    if (!order || activeItemCount <= 0 || pending) return;
+    const snapshot = order;
+    const tableNumber = selectedTable?.number ?? snapshot.tableNumber ?? "?";
+    const drafts = draftItemCount;
+    const needsSend = snapshot.status === "OPEN" || drafts > 0;
+
+    void (async () => {
+      if (drafts > 0) {
+        const ok = await confirm({
+          title: fr.salle.additionWithDraftsTitle,
+          description: fr.salle.additionWithDraftsHint.replace(
+            "{n}",
+            String(drafts),
+          ),
+          confirmLabel: fr.salle.requestBillPrimary,
+          tone: "warning",
+        });
+        if (!ok) return;
+      }
+
+      startTransition(async () => {
+        try {
+          let version = snapshot.version;
+          if (needsSend) {
+            await sendOrderAction({
+              orderId: snapshot.id,
+              expectedVersion: version,
+            });
+            version += 1;
+            playOrderSentSound();
+          }
+          await requestBillAction({ orderId: snapshot.id });
+          toast.success(
+            needsSend && drafts > 0
+              ? fr.salle.orderSentAndBill
+              : fr.salle.billRequestedToast.replace("{n}", String(tableNumber)),
+          );
+          setPostSendOpen(false);
+          setTicketOpen(false);
+          setSelectedTableId(null);
+          setOrder(null);
+          void refreshFloorStatuses();
+        } catch {
+          toast.error(fr.common.error);
+        }
+      });
+    })();
+  }
+
+  function requestBillFromPostSend() {
+    setPostSendOpen(false);
+    requestBill();
+  }
+
+  const canSend =
+    !pending && (isAtCashier ? draftItemCount > 0 : activeItemCount > 0);
+  const canRequestBill = !pending && activeItemCount > 0;
+  const orderStatusLabel = order?.billRequested
+    ? fr.salle.billRequested
+    : isAtCashier
+      ? fr.salle.atCashier
+      : fr.salle.orderInProgress;
+
+  const ticketFooter = (
+    <div className="mt-3 flex flex-col gap-2">
+      {order?.billRequested ? (
+        <Button type="button" className="h-12 text-base" onClick={backToFloor}>
+          {fr.salle.postSendFloor}
+        </Button>
+      ) : isAtCashier && draftItemCount === 0 ? (
+        <Button
+          type="button"
+          disabled={!canRequestBill}
+          className="h-12 text-base"
+          onClick={requestBill}
+        >
+          {fr.salle.requestBillPrimary}
+        </Button>
+      ) : (
+        <>
+          <Button
+            type="button"
+            disabled={!canSend}
+            className="h-12 text-base"
+            onClick={sendOrder}
+          >
+            {isAtCashier
+              ? fr.salle.resendArticles.replace("{n}", String(draftItemCount))
+              : fr.salle.sendToCashier}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canRequestBill}
+            className="h-12 text-base"
+            onClick={requestBill}
+          >
+            {fr.salle.requestBill}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+
+  if (!unlocked) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
+        <h1 className="text-2xl font-semibold">{restaurantName}</h1>
+        <OfflineRuntime pathLabel={fr.salle.title} className="mb-2" />
+        <p className="text-muted-foreground text-sm">{fr.login.pinTitle}</p>
+        <PinPad
+          value={pin}
+          disabled={pending}
+          onChange={(value) => {
+            onPinChange(value);
+          }}
+        />
+      </main>
+    );
+  }
+
+  if (!selectedTableId || !order) {
+    return (
+      <main className="flex h-dvh flex-col gap-4 p-4 pb-[env(safe-area-inset-bottom)]">
+        <header className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-semibold">{restaurantName}</h1>
+            <p className="text-muted-foreground text-sm">{waiterName}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <OfflineRuntime pathLabel={fr.salle.title} showInstall={false} />
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                void applyPendingSwUpdate();
+                setUnlocked(false);
+                setPin("");
+              }}
+            >
+              Verrouiller
+            </Button>
+          </div>
+        </header>
+        <div>
+          <h2 className="text-lg font-medium">{fr.salle.floorPlan}</h2>
+          <p className="text-muted-foreground text-sm">{fr.salle.pickTable}</p>
+          <p className="text-muted-foreground mt-1 text-xs">
+            {fr.salle.orderInProgress} · {fr.salle.invoiceAtCashier} ·{" "}
+            {fr.salle.billRequested}
+          </p>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <TableGrid tables={gridTables} onSelect={selectTable} />
+        </div>
+        {pending ? (
+          <p
+            className="text-muted-foreground text-center text-sm"
+            aria-live="polite"
+          >
+            …
+          </p>
+        ) : null}
+
+        <Sheet
+          open={partyPickerTableId !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPartyPickerTableId(null);
+              setPartyChoices([]);
+            }
+          }}
+        >
+          <SheetContent
+            side="bottom"
+            className="flex max-h-[min(80dvh,100svh)] flex-col gap-3 px-4 pt-4"
+          >
+            <SheetHeader className="shrink-0 p-0">
+              <SheetTitle>
+                {fr.salle.partiesOnTable}
+                {partyPickerTableId
+                  ? ` · T${tables.find((t) => t.id === partyPickerTableId)?.number ?? "?"}`
+                  : ""}
+              </SheetTitle>
+            </SheetHeader>
+            <ul className="min-h-0 space-y-2 overflow-y-auto">
+              {partyChoices.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    className="border-border hover:bg-muted/50 flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left"
+                    onClick={() => pickExistingParty(p.id)}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold">{p.partyLabel}</p>
+                      <p className="text-muted-foreground text-xs">
+                        {p.billRequested
+                          ? fr.salle.billRequested
+                          : p.status === "SENT"
+                            ? fr.salle.atCashier
+                            : fr.salle.orderInProgress}
+                        {" · "}
+                        {fr.salle.partyCovers.replace("{n}", String(p.covers))}
+                      </p>
+                    </div>
+                    <MoneyDisplay amount={p.totalTtc} size="sm" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <Button
+              type="button"
+              className="h-12 w-full shrink-0"
+              disabled={pending || !partyPickerTableId}
+              onClick={() => {
+                if (!partyPickerTableId) return;
+                const table = tables.find((t) => t.id === partyPickerTableId);
+                createPartyOnTable(
+                  partyPickerTableId,
+                  Math.min(2, table?.seats ?? 2),
+                );
+              }}
+            >
+              {fr.salle.newParty}
+            </Button>
+          </SheetContent>
+        </Sheet>
+      </main>
+    );
+  }
+
+  return (
+    <main className="grid h-dvh grid-cols-1 gap-0 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <section className="border-border flex min-h-0 flex-col gap-3 border-r p-3 pb-24 lg:pb-3">
+        <header className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 px-3"
+            onClick={backToFloor}
+          >
+            {fr.common.back}
+          </Button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-lg font-semibold">
+              Table {selectedTable?.number}
+              {showPartyLabel ? (
+                <span className="text-muted-foreground font-normal">
+                  {partySuffix}
+                </span>
+              ) : null}
+              {selectedTable?.zoneName ? (
+                <span className="text-muted-foreground font-normal">
+                  {" "}
+                  · {selectedTable.zoneName}
+                </span>
+              ) : null}
+            </p>
+            <p className="text-muted-foreground text-xs">{orderStatusLabel}</p>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl border border-border px-1 py-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-10"
+              disabled={pending || covers <= 1}
+              aria-label="Moins de couverts"
+              onClick={() => setCovers((c) => Math.max(1, c - 1))}
+            >
+              <Minus className="size-4" />
+            </Button>
+            <span className="min-w-14 text-center text-sm tabular-nums">
+              {covers} {fr.salle.covers.toLowerCase()}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-10"
+              disabled={pending || covers >= 99}
+              aria-label="Plus de couverts"
+              onClick={() => setCovers((c) => Math.min(99, c + 1))}
+            >
+              <Plus className="size-4" />
+            </Button>
+          </div>
+        </header>
+
+        {isAtCashier && !order.billRequested ? (
+          <div
+            role="status"
+            className="border-accent bg-accent/10 rounded-xl border px-3 py-2.5 text-sm font-medium"
+          >
+            {draftItemCount > 0
+              ? fr.salle.recallBannerActive
+              : fr.salle.recallBanner}
+          </div>
+        ) : null}
+        {order.billRequested ? (
+          <div
+            role="status"
+            className="border-accent bg-accent/15 rounded-xl border px-3 py-2.5 text-sm font-medium"
+          >
+            {fr.salle.billRequested}
+          </div>
+        ) : null}
+
+        <div className="relative">
+          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={fr.common.search}
+            className="h-12 pl-10 text-base"
+          />
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Catégories"
+          className="flex gap-2 overflow-x-auto pb-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={categoryId === ""}
+            className={cn(
+              "h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors",
+              categoryId === ""
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:text-foreground",
+            )}
+            onClick={() => setCategoryId("")}
+          >
+            {fr.salle.allCategories}
+          </button>
+          {categories.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={categoryId === c.id}
+              className={cn(
+                "h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors",
+                categoryId === c.id
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => setCategoryId(c.id)}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 xl:grid-cols-4">
+          {filteredProducts.length === 0 ? (
+            <p className="text-muted-foreground col-span-full py-12 text-center text-sm">
+              {fr.salle.noProducts}
+            </p>
+          ) : (
+            filteredProducts.map((p) => (
+              <ProductTile
+                key={p.id}
+                name={p.name}
+                priceTtc={p.priceTtc}
+                unavailable={pending}
+                onAdd={() => addProduct(p)}
+              />
+            ))
+          )}
+        </div>
+
+        <div className="hidden lg:block">
+          <CustomerIdentify
+            onSelect={(c) => {
+              toast.success(
+                `${c.customerNumber ?? ""} ${c.firstName ?? ""} ${c.lastName ?? ""}`.trim(),
+              );
+            }}
+          />
+        </div>
+      </section>
+
+      <aside className="bg-card hidden min-h-0 flex-col p-4 lg:flex">
+        <OrderTicket
+          className="h-full overflow-hidden"
+          lines={order.lines}
+          total={order.totalTtc}
+          disabled={pending}
+          onVoidLine={(lineId) => setVoidLineId(lineId)}
+          onChangeQty={changeQty}
+          onRemoveDraft={removeDraft}
+          footer={ticketFooter}
+        />
+      </aside>
+
+      <Sheet open={ticketOpen} onOpenChange={setTicketOpen}>
+        <SheetTrigger asChild>
+          <Button
+            type="button"
+            className={cn(
+              "fixed inset-x-4 z-40 h-14 text-base shadow-lg lg:hidden",
+              "bottom-[max(1rem,env(safe-area-inset-bottom))]",
+            )}
+          >
+            {activeItemCount} {fr.salle.articles} · {order.totalTtc} XAF
+          </Button>
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          className="flex max-h-[min(88dvh,100svh)] flex-col gap-3 px-4 pt-4"
+        >
+          <SheetHeader className="shrink-0 p-0">
+            <SheetTitle>
+              {fr.salle.orderPanel} · Table {selectedTable?.number}
+            </SheetTitle>
+          </SheetHeader>
+          <OrderTicket
+            className="min-h-0 grow overflow-hidden"
+            lines={order.lines}
+            total={order.totalTtc}
+            disabled={pending}
+            onVoidLine={(lineId) => setVoidLineId(lineId)}
+            onChangeQty={changeQty}
+            onRemoveDraft={removeDraft}
+            footer={ticketFooter}
+          />
+        </SheetContent>
+      </Sheet>
+
+      <Dialog
+        open={postSendOpen}
+        onOpenChange={(open) => {
+          if (!open) setPostSendOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md gap-4 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{fr.salle.postSendTitle}</DialogTitle>
+            <DialogDescription>
+              Table {selectedTable?.number ?? order.tableNumber ?? "?"}
+              {partySuffix}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col gap-2 sm:flex-col">
+            <Button
+              type="button"
+              className="h-14 w-full text-base"
+              disabled={pending}
+              onClick={() => setPostSendOpen(false)}
+            >
+              {fr.salle.postSendAddMore}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-14 w-full text-base"
+              disabled={pending}
+              onClick={requestBillFromPostSend}
+            >
+              {fr.salle.requestBillPrimary}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-14 w-full text-base"
+              disabled={pending}
+              onClick={backToFloor}
+            >
+              {fr.salle.postSendFloor}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ManagerApprovalDialog
+        open={voidLineId !== null}
+        onOpenChange={(open) => {
+          if (!open) setVoidLineId(null);
+        }}
+        action="order.voidLine"
+        entityId={voidLineId ?? ""}
+        onApproved={(tokenId) => {
+          if (!voidLineId || !order) return;
+          startTransition(async () => {
+            try {
+              await voidOrderLineAction({
+                orderId: order.id,
+                lineId: voidLineId,
+                reason: "Annulation manager",
+                elevationTokenId: tokenId,
+              });
+              setOrder((prev) => {
+                if (!prev) return prev;
+                const nextLines = prev.lines.map((l) =>
+                  l.id === voidLineId ? { ...l, status: "VOIDED" as const } : l,
+                );
+                return {
+                  ...prev,
+                  version: prev.version + 1,
+                  lines: nextLines,
+                  totalTtc: orderLinesTotal(nextLines),
+                };
+              });
+              setVoidLineId(null);
+              toast.success(fr.salle.voidLine);
+            } catch {
+              toast.error(fr.common.error);
+            }
+          });
+        }}
+      />
+    </main>
+  );
+}
