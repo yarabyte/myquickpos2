@@ -18,7 +18,8 @@ cmds = [
 ]
 
 [start]
-cmd = "pnpm start"
+# Traefik (Coolify) joint le conteneur : écouter 0.0.0.0, pas localhost.
+cmd = "HOSTNAME=0.0.0.0 PORT=${PORT:-3000} node .next/standalone/server.js"
 
 # Coolify
 # - Variables runtime + « Available at Buildtime » : DATABASE_URL, AUTH_SECRET,
