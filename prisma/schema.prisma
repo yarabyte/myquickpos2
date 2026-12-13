@@ -51,7 +51,7 @@ model Settings {
   idleLockSeconds            Int       @default(300)
   /// Local hour (Africa/Douala) for birthday WhatsApp job.
   birthdayHour               Int       @default(9)
-  prepaidVoucherValidityDays Int       @default(90)
+  prepaidVoucherValidityDays Int       @default(30)
   /// Reminder day offsets after due date, JSON number[] e.g. [0,7,15]
   invoiceReminderOffsets     Json      @default("[0,7,15]")
   installCompletedAt         DateTime?
@@ -769,6 +769,8 @@ model Voucher {
   id                String            @id @default(cuid())
   codeHash          String            @unique
   publicToken       String            @unique
+  /// Code court lisible (XXXX-XXXX) affiché sous le QR.
+  displayCode       String            @unique
   kind              VoucherKind
   productId         String
   product           Product           @relation(fields: [productId], references: [id])

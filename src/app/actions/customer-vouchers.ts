@@ -153,6 +153,7 @@ export async function acceptGiftAction(raw: unknown) {
       ok: true as const,
       voucherId: result.voucherId,
       publicToken: result.publicToken,
+      displayCode: result.displayCode,
     };
   } catch (error) {
     const msg = error instanceof Error ? error.message : "ERROR";

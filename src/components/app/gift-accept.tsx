@@ -14,6 +14,7 @@ export function GiftAccept({ token }: { token: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [voucherQr, setVoucherQr] = useState<string | null>(null);
+  const [displayCode, setDisplayCode] = useState<string | null>(null);
 
   return (
     <main className="bg-muted/30 mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -43,6 +44,11 @@ export function GiftAccept({ token }: { token: string }) {
             alt={fr.client.giftVoucherQrAlt}
             className="size-56 rounded-xl bg-white p-2"
           />
+          {displayCode ? (
+            <p className="font-mono text-2xl font-semibold tracking-widest">
+              {displayCode}
+            </p>
+          ) : null}
           <p className="text-muted-foreground text-center text-xs leading-relaxed">
             {fr.client.giftAcceptedQrHint}
           </p>
@@ -81,6 +87,7 @@ export function GiftAccept({ token }: { token: string }) {
                       errorCorrectionLevel: "M",
                     });
                     setVoucherQr(dataUrl);
+                    setDisplayCode(res.displayCode ?? null);
                   } catch {
                     setMessage(fr.client.giftAcceptedNoQr);
                   }

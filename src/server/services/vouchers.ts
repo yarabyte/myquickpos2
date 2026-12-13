@@ -5,6 +5,12 @@ import { normalizePhone } from "@/lib/phone";
 import { assertMoney } from "@/lib/money";
 import { buildGiftQrPng, giftQrDataUrl } from "@/server/domain/gift-qr";
 import {
+  extractVoucherLookup,
+  generateVoucherDisplayCode,
+  GIFT_TRANSFER_DAYS,
+  VOUCHER_VALIDITY_DAYS,
+} from "@/server/domain/voucher-code";
+import {
   assertCanStartTransfer,
   assertRedeemable,
   transitionVoucher,
@@ -26,6 +32,18 @@ type Tx = Prisma.TransactionClient;
 
 function pepper(): string {
   return getEnv().OTP_PEPPER;
+}
+
+async function allocateDisplayCode(db: PrismaClient | Tx): Promise<string> {
+  for (let i = 0; i < 8; i += 1) {
+    const displayCode = generateVoucherDisplayCode();
+    const existing = await db.voucher.findUnique({
+      where: { displayCode },
+      select: { id: true },
+    });
+    if (!existing) return displayCode;
+  }
+  throw new Error("DISPLAY_CODE_COLLISION");
 }
 
 export async function sellPrepaidVouchers(
@@ -57,7 +75,8 @@ export async function sellPrepaidVouchers(
   assertMoney(product.priceTtc);
 
   const settings = await db.settings.findUnique({ where: { id: "default" } });
-  const validityDays = settings?.prepaidVoucherValidityDays ?? 90;
+  const validityDays =
+    settings?.prepaidVoucherValidityDays ?? VOUCHER_VALIDITY_DAYS;
   const expiresAt = addDays(new Date(), validityDays);
   const totalTtc = product.priceTtc * input.quantity;
 
@@ -137,9 +156,11 @@ export async function sellPrepaidVouchers(
     for (let i = 0; i < input.quantity; i += 1) {
       const publicToken = generateOpaqueToken();
       const code = generateOpaqueToken();
+      const displayCode = await allocateDisplayCode(tx);
       const v = await tx.voucher.create({
         data: {
           publicToken,
+          displayCode,
           codeHash: hashToken(code, pepper()),
           kind: "PREPAID",
           productId: product.id,
@@ -200,9 +221,11 @@ export async function reservePrepaidFromClient(
   for (let i = 0; i < input.quantity; i += 1) {
     const publicToken = generateOpaqueToken();
     const code = generateOpaqueToken();
+    const displayCode = await allocateDisplayCode(db);
     const v = await db.voucher.create({
       data: {
         publicToken,
+        displayCode,
         codeHash: hashToken(code, pepper()),
         kind: "PREPAID",
         productId: product.id,
@@ -231,9 +254,12 @@ export async function activateReservedVoucherAtCash(
     idempotencyKey: string;
   },
 ) {
+  const resolved = await resolveVoucherPublic(db, input.publicToken);
+  if (!resolved) throw new Error("NOT_FOUND");
+
   return db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "Voucher" WHERE "publicToken" = ${input.publicToken} FOR UPDATE
+      SELECT id FROM "Voucher" WHERE id = ${resolved.id} FOR UPDATE
     `;
     const row = rows[0];
     if (!row) throw new Error("NOT_FOUND");
@@ -321,7 +347,8 @@ export async function activateReservedVoucherAtCash(
       },
     });
     const settings = await tx.settings.findUnique({ where: { id: "default" } });
-    const validity = settings?.prepaidVoucherValidityDays ?? 90;
+    const validity =
+      settings?.prepaidVoucherValidityDays ?? VOUCHER_VALIDITY_DAYS;
     await tx.voucher.update({
       where: { id: voucher.id },
       data: {
@@ -376,10 +403,11 @@ export async function redeemVoucherInTx(
 
 async function uploadGiftQr(
   link: string,
+  displayCode: string,
   client: WasenderClient = new WasenderClient(),
 ): Promise<string | null> {
   try {
-    const png = await buildGiftQrPng(link);
+    const png = await buildGiftQrPng(link, displayCode);
     const uploaded = await client.uploadMediaBase64(giftQrDataUrl(png));
     if (!uploaded.ok) {
       logger.warn({ err: uploaded.message }, "gift qr upload failed");
@@ -429,7 +457,7 @@ export async function offerVoucherGift(
     });
 
     const rawToken = generateOpaqueToken();
-    const expiresAt = addDays(new Date(), 7);
+    const expiresAt = addDays(new Date(), GIFT_TRANSFER_DAYS);
     await tx.voucher.update({
       where: { id: voucher.id },
       data: { status: transitionVoucher("ACTIVE", "START_TRANSFER") },
@@ -457,20 +485,30 @@ export async function offerVoucherGift(
   });
   const fromName =
     `${from.firstName ?? ""} ${from.lastName ?? ""}`.trim() || "Un ami";
-  const toGreeting = toName ? ` à ${toName}` : "";
+  const toGreeting = toName ? ` ${toName}` : "";
+  const displayCode = result.voucher.displayCode;
   const body = tmpl
     ? renderTemplate(tmpl.body, {
         from: fromName,
         link,
         toGreeting,
         toName,
+        code: displayCode,
       })
-    : `${fromName} vous offre un bon buffet${toGreeting}. Scannez le QR pour l'accepter (valable 7 jours).`;
+    : [
+        `Bonjour${toGreeting}.`,
+        `${fromName} vous offre un buffet.`,
+        "",
+        `Code du bon : ${displayCode}`,
+        "Valable 1 mois.",
+        "",
+        "Scannez le QR ou présentez ce code en salle.",
+      ].join("\n");
   const caption = input.message?.trim()
     ? `${body}\n${input.message.trim()}`
     : body;
 
-  const imageUrl = await uploadGiftQr(link, mediaClient);
+  const imageUrl = await uploadGiftQr(link, displayCode, mediaClient);
   await sender.enqueue({
     phone: toPhone,
     body: imageUrl ? caption : `${caption}\n${link}`,
@@ -480,6 +518,7 @@ export async function offerVoucherGift(
       from: fromName,
       link,
       toGreeting,
+      code: displayCode,
       ...(toName ? { toName } : {}),
     },
     ...(imageUrl ? { imageUrl } : {}),
@@ -581,10 +620,15 @@ export async function acceptVoucherGift(
         status: transitionVoucher("TRANSFER_PENDING", "ACCEPT_TRANSFER"),
         ownerCustomerId: input.acceptorCustomerId,
         transferredOnce: true,
+        expiresAt: addDays(new Date(), VOUCHER_VALIDITY_DAYS),
       },
     });
 
-    return { voucherId: voucher.id, publicToken: voucher.publicToken };
+    return {
+      voucherId: voucher.id,
+      publicToken: voucher.publicToken,
+      displayCode: voucher.displayCode,
+    };
   });
 }
 
@@ -652,6 +696,7 @@ export async function listCustomerVouchers(
       status: v.status,
       effectiveStatus,
       publicToken: v.publicToken,
+      displayCode: v.displayCode,
       productName: v.product.name,
       expiresAt: v.expiresAt,
       transferredOnce: v.transferredOnce,
@@ -660,14 +705,38 @@ export async function listCustomerVouchers(
   });
 }
 
-export async function resolveVoucherPublic(
-  db: PrismaClient,
-  publicToken: string,
-) {
-  const voucher = await db.voucher.findUnique({
-    where: { publicToken },
-    include: { product: { select: { name: true, priceTtc: true } } },
-  });
+export async function resolveVoucherPublic(db: PrismaClient, raw: string) {
+  const lookup = extractVoucherLookup(raw);
+  if (!lookup) return null;
+
+  let voucher =
+    lookup.kind === "token"
+      ? await db.voucher.findUnique({
+          where: { publicToken: lookup.value },
+          include: { product: { select: { name: true, priceTtc: true } } },
+        })
+      : lookup.kind === "code"
+        ? await db.voucher.findUnique({
+            where: { displayCode: lookup.value },
+            include: { product: { select: { name: true, priceTtc: true } } },
+          })
+        : null;
+
+  if (!voucher && lookup.kind === "gift") {
+    const transfers = await db.voucherTransfer.findMany({
+      where: { status: { in: ["PENDING", "ACCEPTED"] } },
+      include: {
+        voucher: {
+          include: { product: { select: { name: true, priceTtc: true } } },
+        },
+      },
+    });
+    const transfer = transfers.find((t) =>
+      tokenMatches(lookup.value, t.tokenHash, pepper()),
+    );
+    voucher = transfer?.voucher ?? null;
+  }
+
   if (!voucher) return null;
   const status = voucherState(
     {
@@ -680,8 +749,77 @@ export async function resolveVoucherPublic(
   return {
     id: voucher.id,
     status,
+    publicToken: voucher.publicToken,
+    displayCode: voucher.displayCode,
     productName: voucher.product.name,
     faceValue: voucher.priceTtcSnapshot || voucher.product.priceTtc,
     expiresAt: voucher.expiresAt,
   };
+}
+
+/**
+ * En salle, le destinataire présente le QR WhatsApp ou le code.
+ * Le personnel valide le bon : le cadeau en attente est accepté sans login client.
+ */
+export async function claimPendingGiftForStaffRedeem(
+  db: PrismaClient,
+  voucherId: string,
+  now: Date = new Date(),
+) {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT id FROM "Voucher" WHERE id = ${voucherId} FOR UPDATE
+    `;
+    const voucher = await tx.voucher.findUniqueOrThrow({
+      where: { id: voucherId },
+    });
+    const effective = voucherState(
+      {
+        status: voucher.status,
+        expiresAt: voucher.expiresAt,
+        transferredOnce: voucher.transferredOnce,
+      },
+      now,
+    );
+    if (effective !== "TRANSFER_PENDING") {
+      return voucher;
+    }
+
+    const transfer = await tx.voucherTransfer.findFirst({
+      where: { voucherId, status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!transfer) throw new Error("VOUCHER_NOT_REDEEMABLE");
+    if (transfer.expiresAt.getTime() <= now.getTime()) {
+      await tx.voucherTransfer.update({
+        where: { id: transfer.id },
+        data: { status: "EXPIRED" },
+      });
+      throw new Error("TRANSFER_EXPIRED");
+    }
+
+    const recipient = await tx.customer.findFirst({
+      where: { phone: transfer.toPhone, deletedAt: null, anonymizedAt: null },
+      select: { id: true },
+    });
+
+    const claimed = await tx.voucherTransfer.updateMany({
+      where: { id: transfer.id, status: "PENDING" },
+      data: {
+        status: "ACCEPTED",
+        acceptedById: recipient?.id ?? null,
+      },
+    });
+    if (claimed.count !== 1) throw new Error("TRANSFER_RACE");
+
+    return tx.voucher.update({
+      where: { id: voucher.id },
+      data: {
+        status: transitionVoucher("TRANSFER_PENDING", "ACCEPT_TRANSFER"),
+        ownerCustomerId: recipient?.id ?? voucher.ownerCustomerId,
+        transferredOnce: true,
+        expiresAt: addDays(now, VOUCHER_VALIDITY_DAYS),
+      },
+    });
+  });
 }

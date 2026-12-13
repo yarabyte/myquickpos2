@@ -115,7 +115,7 @@ export function QrScanner({ onScan, onClose }: Props) {
       >
         <input
           className="border-input flex-1 rounded-md border px-3 py-2 text-sm"
-          placeholder="Coller le jeton QR"
+          placeholder="Code ou jeton du bon"
           value={manual}
           onChange={(e) => setManual(e.target.value)}
         />

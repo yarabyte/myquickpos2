@@ -350,7 +350,7 @@ async function main(): Promise<void> {
       x: 10,
       y: 1,
       eligibleProductIds: [buffetMidi.id],
-      rewardValidityDays: 90,
+      rewardValidityDays: 30,
       countMode: "PER_COVER",
       countVouchers: false,
       activeFrom: new Date(),

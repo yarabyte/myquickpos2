@@ -1348,6 +1348,10 @@ export function CaisseShell({
                       publicToken: voucherToken.trim(),
                       expectedVersion: order.version,
                     });
+                    if (!applied.ok) {
+                      toast.error(fr.caisse.voucherInvalid);
+                      return;
+                    }
                     setPendingVoucherToken(applied.voucherPublicToken);
                     setVoucherToken("");
                     toast.success(fr.caisse.voucherApplied);

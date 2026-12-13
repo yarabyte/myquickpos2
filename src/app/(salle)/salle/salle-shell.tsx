@@ -24,6 +24,7 @@ import { verifyPinAction } from "@/app/actions/pin";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
 import { CustomerIdentify } from "@/components/app/customer-identify";
+import { VoucherValidatePanel } from "@/components/app/voucher-validate-panel";
 import { OfflineRuntime } from "@/components/app/offline-runtime";
 import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PinPad } from "@/components/app/pin-pad";
@@ -689,8 +690,29 @@ export function SalleShell({
       ? fr.salle.atCashier
       : fr.salle.orderInProgress;
 
+  async function refreshCurrentOrder() {
+    if (!order) return;
+    try {
+      const openOrders = await listOpenOrdersAction({});
+      const fresh = openOrders.find((o) => o.id === order.id);
+      if (fresh) setOrder(mapServerOrder(fresh));
+    } catch {
+      toast.error(fr.common.error);
+    }
+  }
+
   const ticketFooter = (
     <div className="mt-3 flex flex-col gap-2">
+      {order ? (
+        <VoucherValidatePanel
+          orderId={order.id}
+          expectedVersion={order.version}
+          disabled={pending}
+          onApplied={() => {
+            void refreshCurrentOrder();
+          }}
+        />
+      ) : null}
       {order?.billRequested ? (
         <Button type="button" className="h-12 text-base" onClick={backToFloor}>
           {fr.salle.postSendFloor}

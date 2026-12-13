@@ -51,12 +51,32 @@ export const applyVoucherToOrderAction = createAction({
   schema: z
     .object({
       orderId: z.string().min(1),
-      publicToken: z.string().min(10).max(200),
+      publicToken: z.string().min(6).max(500),
       expectedVersion: z.number().int().min(1),
     })
     .strict(),
   getContext: buildActionContext,
-  handler: async (input) => applyVoucherToOrder(prisma, input),
+  handler: async (input) => {
+    try {
+      const applied = await applyVoucherToOrder(prisma, input);
+      return { ok: true as const, ...applied };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "ERROR";
+      if (
+        reason === "VOUCHER_NOT_FOUND" ||
+        reason === "VOUCHER_EXPIRED" ||
+        reason === "VOUCHER_ALREADY_USED" ||
+        reason === "VOUCHER_NOT_REDEEMABLE" ||
+        reason === "TRANSFER_EXPIRED" ||
+        reason === "TRANSFER_RACE" ||
+        reason === "NOT_FOUND" ||
+        reason === "INVALID_TRANSITION"
+      ) {
+        return { ok: false as const, reason };
+      }
+      throw error;
+    }
+  },
 });
 
 export const sellPrepaidVouchersAction = createAction({
@@ -94,7 +114,7 @@ export const activateReservedVoucherAction = createAction({
   auditAction: "voucher.activate_reserved",
   schema: z
     .object({
-      publicToken: z.string().min(10).max(200),
+      publicToken: z.string().min(6).max(500),
       cashSessionId: z.string().min(1),
       idempotencyKey: z.string().uuid(),
     })
@@ -112,7 +132,7 @@ export const activateReservedVoucherAction = createAction({
 export const lookupVoucherAction = createAction({
   name: "lookupVoucher",
   permission: Permission.VOUCHER_REDEEM,
-  schema: z.object({ publicToken: z.string().min(10).max(200) }).strict(),
+  schema: z.object({ publicToken: z.string().min(6).max(500) }).strict(),
   getContext: buildActionContext,
   handler: async (input) => {
     const v = await resolveVoucherPublic(prisma, input.publicToken);

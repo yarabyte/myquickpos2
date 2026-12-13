@@ -742,9 +742,15 @@ export async function applyVoucherToOrder(
     expectedVersion: number;
   },
 ) {
-  const { resolveVoucherPublic } = await import("@/server/services/vouchers");
-  const resolved = await resolveVoucherPublic(db, input.publicToken);
+  const { claimPendingGiftForStaffRedeem, resolveVoucherPublic } =
+    await import("@/server/services/vouchers");
+  let resolved = await resolveVoucherPublic(db, input.publicToken);
   if (!resolved) throw new Error("VOUCHER_NOT_FOUND");
+  if (resolved.status === "TRANSFER_PENDING") {
+    await claimPendingGiftForStaffRedeem(db, resolved.id);
+    resolved = await resolveVoucherPublic(db, input.publicToken);
+    if (!resolved) throw new Error("VOUCHER_NOT_FOUND");
+  }
   if (resolved.status !== "ACTIVE") {
     throw new Error(
       resolved.status === "EXPIRED"
@@ -756,7 +762,7 @@ export async function applyVoucherToOrder(
   }
 
   const voucher = await db.voucher.findUniqueOrThrow({
-    where: { publicToken: input.publicToken },
+    where: { id: resolved.id },
   });
 
   return db.$transaction(async (tx) => {
@@ -775,7 +781,7 @@ export async function applyVoucherToOrder(
         qty: 1,
         unitPrice: 0,
         vatRateBp: product.vatRateBp,
-        options: { voucherPublicToken: input.publicToken },
+        options: { voucherPublicToken: voucher.publicToken },
         comment: `Bon ${product.name}`,
         status: "DRAFT",
       },
@@ -784,7 +790,7 @@ export async function applyVoucherToOrder(
     publishOrder(order.id, order.status);
     return {
       line,
-      voucherPublicToken: input.publicToken,
+      voucherPublicToken: voucher.publicToken,
       faceValue: resolved.faceValue,
     };
   });

@@ -53,6 +53,7 @@ type VoucherRow = {
   effectiveStatus: string;
   kind?: string;
   publicToken: string;
+  displayCode?: string;
   expiresAt: Date | string | null;
   transferredOnce: boolean;
   redeemedTicketId?: string | null;
@@ -142,6 +143,68 @@ function ConsentRow({
       </span>
       <span className="leading-snug">{label}</span>
     </button>
+  );
+}
+
+function LoyaltyCard({
+  loyaltyBalance,
+  towardNext,
+  needed,
+  progressPct,
+  showProgressSemantics,
+}: {
+  loyaltyBalance: number;
+  towardNext: number;
+  needed: number;
+  progressPct: number;
+  showProgressSemantics: boolean;
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Sparkles className="text-primary size-4" aria-hidden />
+        <h2 className="text-sm font-semibold">{fr.client.loyalty}</h2>
+      </div>
+      {needed > 0 ? (
+        <>
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <p className="text-muted-foreground text-xs">
+                {fr.client.loyaltyBalance}
+              </p>
+              <p className="text-2xl font-semibold tracking-tight tabular-nums">
+                {loyaltyBalance}
+              </p>
+            </div>
+            <p className="text-muted-foreground max-w-[14rem] text-right text-xs leading-snug">
+              {fr.client.loyaltyProgress
+                .replace("{current}", String(towardNext))
+                .replace("{needed}", String(needed))}
+            </p>
+          </div>
+          <div
+            className="bg-muted h-2.5 overflow-hidden rounded-full"
+            {...(showProgressSemantics
+              ? {
+                  role: "progressbar" as const,
+                  "aria-valuenow": towardNext,
+                  "aria-valuemin": 0,
+                  "aria-valuemax": needed,
+                }
+              : {})}
+          >
+            <div
+              className="bg-primary h-full rounded-full transition-[width] duration-500"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {fr.client.loyaltyEmpty}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -520,47 +583,21 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
               {fr.client.showQr}
             </Button>
 
-            <section className="border-border bg-card space-y-3 rounded-2xl border p-4 shadow-sm">
-              <div className="flex items-center gap-2">
-                <Sparkles className="text-primary size-4" aria-hidden />
-                <h2 className="text-sm font-semibold">{fr.client.loyalty}</h2>
-              </div>
-              {needed > 0 ? (
-                <>
-                  <div className="flex items-end justify-between gap-2">
-                    <div>
-                      <p className="text-muted-foreground text-xs">
-                        {fr.client.loyaltyBalance}
-                      </p>
-                      <p className="text-2xl font-semibold tabular-nums tracking-tight">
-                        {loyaltyBalance}
-                      </p>
-                    </div>
-                    <p className="text-muted-foreground max-w-[14rem] text-right text-xs leading-snug">
-                      {fr.client.loyaltyProgress
-                        .replace("{current}", String(towardNext))
-                        .replace("{needed}", String(needed))}
-                    </p>
-                  </div>
-                  <div
-                    className="bg-muted h-2.5 overflow-hidden rounded-full"
-                    role="progressbar"
-                    aria-valuenow={towardNext}
-                    aria-valuemin={0}
-                    aria-valuemax={needed}
-                  >
-                    <div
-                      className="bg-primary h-full rounded-full transition-[width] duration-500"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                </>
-              ) : (
-                <p className="text-muted-foreground text-sm">
-                  {fr.client.loyaltyEmpty}
-                </p>
-              )}
-            </section>
+            <button
+              type="button"
+              className="border-border bg-card hover:bg-muted/40 w-full space-y-3 rounded-2xl border p-4 text-left shadow-sm transition-colors"
+              onClick={() => {
+                setTab("loyalty");
+              }}
+            >
+              <LoyaltyCard
+                loyaltyBalance={loyaltyBalance}
+                towardNext={towardNext}
+                needed={needed}
+                progressPct={progressPct}
+                showProgressSemantics={false}
+              />
+            </button>
 
             {activeVouchers.length > 0 ? (
               <button
@@ -581,6 +618,29 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
               </button>
             ) : null}
           </>
+        ) : null}
+
+        {tab === "loyalty" ? (
+          <section className="space-y-4 pt-2">
+            <header className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {fr.client.loyalty}
+              </h1>
+              <p className="text-muted-foreground text-sm">
+                {fr.client.loyaltyHint}
+              </p>
+            </header>
+
+            <section className="border-border bg-card space-y-3 rounded-2xl border p-4 shadow-sm">
+              <LoyaltyCard
+                loyaltyBalance={loyaltyBalance}
+                towardNext={towardNext}
+                needed={needed}
+                progressPct={progressPct}
+                showProgressSemantics
+              />
+            </section>
+          </section>
         ) : null}
 
         {tab === "vouchers" ? (
@@ -704,13 +764,18 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
                           {voucherQrId === v.id &&
                           voucherQrRow?.id === v.id &&
                           voucherQrUrl ? (
-                            <div className="flex justify-center rounded-xl bg-white p-3">
+                            <div className="flex flex-col items-center gap-2 rounded-xl bg-white p-3">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={voucherQrUrl}
                                 alt={fr.client.giftVoucherQrAlt}
                                 className="size-48"
                               />
+                              {voucherQrRow.displayCode ? (
+                                <p className="font-mono text-lg font-semibold tracking-widest">
+                                  {voucherQrRow.displayCode}
+                                </p>
+                              ) : null}
                             </div>
                           ) : null}
                         </div>

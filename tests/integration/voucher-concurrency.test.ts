@@ -2,7 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getEnv, resetEnvCache } from "@/lib/env";
 import { generateOpaqueToken, hashToken } from "@/server/domain/voucher-token";
 import { redeemVoucherInTx } from "@/server/services/vouchers";
-import { acceptVoucherGift } from "@/server/services/vouchers";
+import {
+  acceptVoucherGift,
+  claimPendingGiftForStaffRedeem,
+  resolveVoucherPublic,
+} from "@/server/services/vouchers";
 import { getTestDatabase, type TestDatabase } from "../helpers/db";
 import { validEnvFixture } from "../helpers/env";
 
@@ -51,6 +55,7 @@ describe("concurrence bons", () => {
     const voucher = await db.prisma.voucher.create({
       data: {
         publicToken: token,
+        displayCode: "TEST-AAAA",
         codeHash: hashToken(generateOpaqueToken(), getEnv().OTP_PEPPER),
         kind: "PREPAID",
         productId: product.id,
@@ -113,6 +118,7 @@ describe("concurrence bons", () => {
     const voucher = await db.prisma.voucher.create({
       data: {
         publicToken: generateOpaqueToken(),
+        displayCode: "TEST-BBBB",
         codeHash: hashToken(generateOpaqueToken(), getEnv().OTP_PEPPER),
         kind: "LOYALTY_REWARD",
         productId: product.id,
@@ -140,5 +146,68 @@ describe("concurrence bons", () => {
         acceptorPhone: other.phone,
       }),
     ).rejects.toThrow("PHONE_MISMATCH");
+  });
+
+  it("en salle, le code d’un cadeau en attente devient utilisable", async () => {
+    const cat = await db.prisma.category.create({ data: { name: "B" } });
+    const product = await db.prisma.product.create({
+      data: {
+        categoryId: cat.id,
+        name: "Buffet",
+        priceTtc: 5000,
+        kind: "BUFFET",
+      },
+    });
+    const from = await db.prisma.customer.create({
+      data: {
+        phone: "+237690000011",
+        firstName: "A",
+        lastName: "A",
+        customerNumber: "MQ-00011",
+      },
+    });
+    const to = await db.prisma.customer.create({
+      data: {
+        phone: "+237690000012",
+        firstName: "B",
+        lastName: "B",
+        customerNumber: "MQ-00012",
+      },
+    });
+    const voucher = await db.prisma.voucher.create({
+      data: {
+        publicToken: generateOpaqueToken(),
+        displayCode: "GIFT-TEST",
+        codeHash: hashToken(generateOpaqueToken(), getEnv().OTP_PEPPER),
+        kind: "PREPAID",
+        productId: product.id,
+        status: "TRANSFER_PENDING",
+        ownerCustomerId: from.id,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await db.prisma.voucherTransfer.create({
+      data: {
+        voucherId: voucher.id,
+        fromCustomerId: from.id,
+        toPhone: to.phone,
+        tokenHash: hashToken(generateOpaqueToken(), getEnv().OTP_PEPPER),
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+
+    const before = await resolveVoucherPublic(db.prisma, "gift-test");
+    expect(before?.status).toBe("TRANSFER_PENDING");
+
+    await claimPendingGiftForStaffRedeem(db.prisma, voucher.id);
+
+    const after = await resolveVoucherPublic(db.prisma, "GIFT-TEST");
+    expect(after?.status).toBe("ACTIVE");
+    const updated = await db.prisma.voucher.findUniqueOrThrow({
+      where: { id: voucher.id },
+    });
+    expect(updated.ownerCustomerId).toBe(to.id);
+    expect(updated.transferredOnce).toBe(true);
   });
 });

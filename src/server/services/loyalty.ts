@@ -8,6 +8,7 @@ import {
   type LoyaltyRuleSnapshot,
   type TicketLineForLoyalty,
 } from "@/server/domain/loyalty";
+import { generateVoucherDisplayCode } from "@/server/domain/voucher-code";
 import {
   addDays,
   generateOpaqueToken,
@@ -201,9 +202,11 @@ export async function applyLoyaltyForPaidTicket(
   for (let i = 0; i < plan.vouchersToIssue; i += 1) {
     const publicToken = generateOpaqueToken();
     const code = generateOpaqueToken();
+    const displayCode = generateVoucherDisplayCode();
     await tx.voucher.create({
       data: {
         publicToken,
+        displayCode,
         codeHash: hashToken(code, pepper),
         kind: "LOYALTY_REWARD",
         productId,

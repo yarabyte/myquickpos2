@@ -1,10 +1,10 @@
 "use client";
 
-import { Home, Ticket, UserRound } from "lucide-react";
+import { Home, Sparkles, Ticket, UserRound } from "lucide-react";
 import { fr } from "@/i18n/fr";
 import { cn } from "@/lib/utils";
 
-export type ClientTab = "home" | "vouchers" | "account";
+export type ClientTab = "home" | "loyalty" | "vouchers" | "account";
 
 const TABS: Array<{
   id: ClientTab;
@@ -12,6 +12,7 @@ const TABS: Array<{
   icon: typeof Home;
 }> = [
   { id: "home", label: fr.client.navHome, icon: Home },
+  { id: "loyalty", label: fr.client.navLoyalty, icon: Sparkles },
   { id: "vouchers", label: fr.client.navVouchers, icon: Ticket },
   { id: "account", label: fr.client.navAccount, icon: UserRound },
 ];
@@ -29,7 +30,7 @@ export function ClientFooterNav({ active, onChange, vouchersBadge }: Props) {
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
       aria-label={fr.client.title}
     >
-      <div className="mx-auto grid max-w-md grid-cols-3 gap-1 px-2 pt-1.5">
+      <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 pt-1.5">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const selected = active === tab.id;

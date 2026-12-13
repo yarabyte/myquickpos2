@@ -96,6 +96,16 @@ export const fr = {
     orderResumed: "Commande reprise",
     orderSent: "Commande envoyée à la caisse",
     orderSentAndBill: "Envoyé + addition demandée",
+    voucherValidate: "Valider un bon",
+    voucherValidateHint:
+      "Scannez le QR du client ou saisissez le code sous le QR.",
+    voucherValidateScan: "Scanner le QR",
+    voucherValidateCode: "Code ou jeton du bon",
+    voucherValidateSubmit: "Valider le bon",
+    voucherApplied: "Bon validé sur la commande",
+    voucherNeedAccept:
+      "Le client doit d’abord accepter le bon sur son téléphone.",
+    voucherInvalid: "Bon invalide, expiré ou déjà utilisé",
     adminSubtitle: "Zones et tables du restaurant",
     allZones: "Toutes les zones",
     newZone: "Nouvelle zone",
@@ -195,7 +205,7 @@ export const fr = {
     voucherInvalid: "Bon invalide, expiré ou déjà utilisé",
     voucherApply: "Appliquer",
     voucherApplied: "Bon appliqué sur la commande",
-    voucherApplyPlaceholder: "Jeton QR pour cette commande",
+    voucherApplyPlaceholder: "Code ou QR du bon",
     floatPresets: "Fonds rapides",
     companyAccount: "Compte entreprise",
     creditLimitWarning:
@@ -731,6 +741,7 @@ export const fr = {
     showQr: "Afficher mon QR code",
     qrHint: "Présentez ce QR en caisse ou en salle",
     loyalty: "Fidélité",
+    loyaltyHint: "Suivez vos buffets et le prochain repas offert",
     loyaltyBalance: "Buffets comptabilisés",
     loyaltyProgress: "{current} / {needed} vers le prochain offert",
     loyaltyEmpty: "Commandez un buffet pour démarrer votre fidélité",
@@ -754,6 +765,7 @@ export const fr = {
       LOYALTY_REWARD: "Fidélité",
     },
     navHome: "Accueil",
+    navLoyalty: "Fidélité",
     navVouchers: "Bons",
     navAccount: "Compte",
     accountTitle: "Mon compte",
@@ -769,7 +781,7 @@ export const fr = {
     giftOffer: "Offrir ce bon",
     giftOfferTitle: "Offrir un bon",
     giftOfferHint:
-      "Un QR code sera envoyé sur WhatsApp. Votre ami le scanne pour accepter.",
+      "Un QR code et un code court seront envoyés sur WhatsApp. Votre ami scanne le QR, ou présente le code en salle.",
     giftCancel: "Annuler",
     giftOk: "Bon envoyé — QR WhatsApp en route",
     giftFail: "Cadeau impossible",
@@ -786,7 +798,8 @@ export const fr = {
     giftInvalid: "Lien invalide ou expiré.",
     giftAcceptedTitle: "Bon accepté",
     giftAcceptedQrHint:
-      "Présentez ce QR en caisse pour consommer votre buffet.",
+      "Présentez ce QR ou le code en salle ou en caisse pour consommer votre buffet.",
+    voucherCodeLabel: "Code du bon",
     giftAcceptedNoQr:
       "Bon accepté — retrouvez-le dans Mes bons pour afficher le QR.",
     giftVoucherQrAlt: "QR code du bon buffet",
