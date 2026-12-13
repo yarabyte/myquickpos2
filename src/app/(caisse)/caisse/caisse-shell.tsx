@@ -1192,8 +1192,8 @@ export function CaisseShell({
         if (printResult === "printed") {
           toast.success(fr.caisse.printOk);
           setPrintStatus("ok");
-        } else if (printResult === "no_token") {
-          toast.error(fr.caisse.printNoToken);
+        } else if (printResult === "printed_browser") {
+          toast.success(fr.caisse.printBrowserOk);
           setPrintStatus("down");
         } else if (printResult === "agent_down") {
           toast.error(fr.caisse.printAgentDown);
@@ -1220,8 +1220,8 @@ export function CaisseShell({
         if (printResult === "printed") {
           toast.success(fr.caisse.printOk);
           setPrintStatus("ok");
-        } else if (printResult === "no_token") {
-          toast.error(fr.caisse.printNoToken);
+        } else if (printResult === "printed_browser") {
+          toast.success(fr.caisse.printBrowserOk);
           setPrintStatus("down");
         } else if (printResult === "agent_down") {
           toast.error(fr.caisse.printAgentDown);
@@ -1501,15 +1501,14 @@ export function CaisseShell({
                 className={cn(
                   "rounded-md px-2 py-1 text-xs tabular-nums",
                   printStatus === "ok" && "bg-emerald-500/15 text-emerald-700",
-                  printStatus === "down" &&
-                    "bg-destructive/15 text-destructive",
+                  printStatus === "down" && "bg-muted text-muted-foreground",
                   printStatus === "unknown" && "bg-muted text-muted-foreground",
                 )}
                 title={
                   printStatus === "ok"
                     ? fr.caisse.printAgentOk
                     : printStatus === "down"
-                      ? fr.caisse.printAgentDown
+                      ? fr.caisse.printBrowserReady
                       : fr.caisse.printAgentUnknown
                 }
                 onClick={() => setPrintTokenOpen(true)}
@@ -1517,7 +1516,7 @@ export function CaisseShell({
                 {printStatus === "ok"
                   ? fr.caisse.printAgentOk
                   : printStatus === "down"
-                    ? fr.caisse.printAgentDown
+                    ? fr.caisse.printBrowserReady
                     : fr.caisse.printAgentUnknown}
               </button>
               {lastTicketId ? (
@@ -1938,9 +1937,7 @@ export function CaisseShell({
                     if (probed.status === "ok") {
                       toast.success(fr.caisse.printTokenSaved);
                     } else {
-                      toast.error(
-                        `${fr.caisse.printAgentDown} — ${fr.caisse.printAgentDownHint}`,
-                      );
+                      toast.message(fr.caisse.printBrowserReady);
                     }
                   });
                 }}
@@ -2000,8 +1997,8 @@ export function CaisseShell({
                       const printResult = await dispatchPrint(closed.print);
                       if (printResult === "printed") {
                         toast.success(fr.caisse.printZOk);
-                      } else if (printResult === "no_token") {
-                        toast.error(fr.caisse.printNoToken);
+                      } else if (printResult === "printed_browser") {
+                        toast.success(fr.caisse.printBrowserOk);
                       } else if (printResult === "agent_down") {
                         toast.error(fr.caisse.printAgentDown);
                       }

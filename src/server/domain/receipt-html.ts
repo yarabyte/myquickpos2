@@ -1,0 +1,120 @@
+import { formatMoney } from "@/lib/money";
+import type {
+  PrintInstruction,
+  ReportZPayload,
+  TicketPayload,
+} from "@/server/domain/print-payload";
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function formatXaf(amount: number): string {
+  if (!Number.isInteger(amount)) {
+    throw new Error("INVALID_MONEY");
+  }
+  if (amount < 0) {
+    return `-${formatMoney(-amount)}`;
+  }
+  return formatMoney(amount);
+}
+
+function isReportZ(
+  payload: TicketPayload | ReportZPayload,
+): payload is ReportZPayload {
+  return "ticketCount" in payload && "sessionId" in payload;
+}
+
+function row(label: string, value: string): string {
+  return `<div class="row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
+}
+
+function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
+  const lines = payload.lines
+    .map(
+      (line) =>
+        `<div class="line"><span>${line.qty} × ${escapeHtml(line.name)}</span><span>${escapeHtml(formatXaf(line.total))}</span></div>`,
+    )
+    .join("");
+  const payments = payload.payments
+    .map((p) => row(p.method, formatXaf(p.amount)))
+    .join("");
+
+  return `
+    <h1>${escapeHtml(payload.restaurantName)}</h1>
+    ${payload.legalName ? `<p>${escapeHtml(payload.legalName)}</p>` : ""}
+    ${payload.address ? `<p>${escapeHtml(payload.address)}</p>` : ""}
+    ${payload.niu ? `<p>NIU ${escapeHtml(payload.niu)}</p>` : ""}
+    ${duplicate || payload.duplicate ? `<p class="dup">DUPLICATA</p>` : ""}
+    <p>Ticket n° ${payload.fiscalNumber}</p>
+    <hr />
+    ${lines}
+    <hr />
+    ${row("HT", formatXaf(payload.totalHt))}
+    ${row("TVA", formatXaf(payload.totalVat))}
+    ${row("TTC", formatXaf(payload.totalTtc))}
+    <hr />
+    ${payments}
+    ${payload.customerNumber ? `<p>Client ${escapeHtml(payload.customerNumber)}</p>` : ""}
+    ${payload.loyaltyHint ? `<p>${escapeHtml(payload.loyaltyHint)}</p>` : ""}
+    ${payload.footer ? `<p class="footer">${escapeHtml(payload.footer)}</p>` : ""}
+  `;
+}
+
+function reportZHtml(payload: ReportZPayload): string {
+  const methods = Object.entries(payload.byMethod)
+    .map(([method, amount]) => row(method, formatXaf(amount)))
+    .join("");
+  return `
+    <h1>${escapeHtml(payload.restaurantName)}</h1>
+    <p class="dup">Rapport Z</p>
+    <p>Session ${escapeHtml(payload.sessionId)}</p>
+    ${row("Tickets", String(payload.ticketCount))}
+    ${row("Fond", formatXaf(payload.openingFloat))}
+    ${row("Total TTC", formatXaf(payload.totalTtc))}
+    ${row("Remises", formatXaf(payload.discountTotal))}
+    ${methods}
+    ${row("Espèces attendues", formatXaf(payload.expectedCash))}
+    ${
+      payload.countedCash !== undefined && payload.countedCash !== null
+        ? row("Espèces comptées", formatXaf(payload.countedCash))
+        : ""
+    }
+    ${
+      payload.variance !== undefined && payload.variance !== null
+        ? row("Écart", formatXaf(payload.variance))
+        : ""
+    }
+    ${payload.footer ? `<p class="footer">${escapeHtml(payload.footer)}</p>` : ""}
+  `;
+}
+
+export function buildPrintHtml(instruction: PrintInstruction): string {
+  const body = isReportZ(instruction.payload)
+    ? reportZHtml(instruction.payload)
+    : ticketHtml(instruction.payload, instruction.kind === "DUPLICATE");
+
+  return `<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Ticket</title>
+  <style>
+    @page { size: 80mm auto; margin: 4mm; }
+    body { font-family: ui-monospace, monospace; font-size: 12px; width: 72mm; margin: 0 auto; color: #000; }
+    h1 { font-size: 16px; text-align: center; margin: 0 0 6px; }
+    p { margin: 2px 0; text-align: center; }
+    .dup { font-weight: 700; letter-spacing: 0.08em; }
+    .line, .row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
+    hr { border: 0; border-top: 1px dashed #000; }
+    .footer { margin-top: 8px; }
+  </style>
+</head>
+<body>${body}</body>
+</html>`;
+}

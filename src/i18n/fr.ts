@@ -238,13 +238,15 @@ export const fr = {
     variance: "Écart",
     reprint: "Réimprimer",
     printOk: "Ticket imprimé",
+    printBrowserOk: "Ticket envoyé à l’imprimante du poste",
     printZOk: "Rapport Z imprimé",
     printAgentDown: "Imprimante indisponible",
     printAgentDownHint:
-      "Agent local injoignable (ws://127.0.0.1:9123). Ouvrez la caisse via http://localhost:3000 (pas l’IP LAN), et lancez apps/print-agent.",
+      "Choisissez l’imprimante dans la fenêtre du navigateur. L’agent ESC/POS reste optionnel pour le tiroir-caisse.",
     printNoToken:
       "Jeton d’impression manquant — réappairez la caisse ou régénérez le jeton",
     printAgentOk: "Imprimante OK",
+    printBrowserReady: "Impression navigateur",
     printAgentUnknown: "Imprimante…",
     printTokenTitle: "Jeton d’impression",
     printTokenSave: "Enregistrer le jeton",

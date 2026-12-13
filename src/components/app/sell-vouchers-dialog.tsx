@@ -113,8 +113,8 @@ export function SellVouchersDialog({
         );
         if (printResult === "printed") {
           toast.success(fr.caisse.printOk);
-        } else if (printResult === "no_token") {
-          toast.error(fr.caisse.printNoToken);
+        } else if (printResult === "printed_browser") {
+          toast.success(fr.caisse.printBrowserOk);
         } else if (printResult === "agent_down") {
           toast.error(fr.caisse.printAgentDown);
         }

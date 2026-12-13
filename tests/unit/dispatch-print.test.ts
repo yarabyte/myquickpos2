@@ -10,7 +10,12 @@ vi.mock("@/lib/print-agent-client", () => ({
   sendPrintInstruction: vi.fn(),
 }));
 
+vi.mock("@/lib/browser-print", () => ({
+  printInstructionInBrowser: vi.fn(),
+}));
+
 import { ackPrintJobAction, failPrintJobAction } from "@/app/actions/print";
+import { printInstructionInBrowser } from "@/lib/browser-print";
 import { dispatchPrint } from "@/lib/dispatch-print";
 import {
   loadPrintAgentToken,
@@ -42,10 +47,11 @@ describe("dispatchPrint", () => {
     expect(await dispatchPrint(null)).toBe("skipped");
   });
 
-  it("no_token si IndexedDB sans jeton", async () => {
+  it("imprime via le navigateur si aucun jeton agent", async () => {
     vi.mocked(loadPrintAgentToken).mockResolvedValue(null);
-    expect(await dispatchPrint(instruction)).toBe("no_token");
-    expect(failPrintJobAction).toHaveBeenCalledWith({ printJobId: "job-1" });
+    vi.mocked(printInstructionInBrowser).mockReturnValue(true);
+    expect(await dispatchPrint(instruction)).toBe("printed_browser");
+    expect(ackPrintJobAction).toHaveBeenCalledWith({ printJobId: "job-1" });
   });
 
   it("printed + ack si agent OK", async () => {
@@ -55,12 +61,20 @@ describe("dispatchPrint", () => {
     expect(ackPrintJobAction).toHaveBeenCalledWith({ printJobId: "job-1" });
   });
 
-  it("agent_down si envoi échoue", async () => {
+  it("bascule vers le navigateur si l’agent est injoignable", async () => {
     vi.mocked(loadPrintAgentToken).mockResolvedValue("tok");
     vi.mocked(sendPrintInstruction).mockResolvedValue({
       ok: false,
       reason: "CONNECT_FAILED",
     });
+    vi.mocked(printInstructionInBrowser).mockReturnValue(true);
+    expect(await dispatchPrint(instruction)).toBe("printed_browser");
+    expect(ackPrintJobAction).toHaveBeenCalled();
+  });
+
+  it("échoue seulement si navigateur et agent sont indisponibles", async () => {
+    vi.mocked(loadPrintAgentToken).mockResolvedValue(null);
+    vi.mocked(printInstructionInBrowser).mockReturnValue(false);
     expect(await dispatchPrint(instruction)).toBe("agent_down");
     expect(failPrintJobAction).toHaveBeenCalled();
   });

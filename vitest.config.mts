@@ -35,6 +35,7 @@ export default defineConfig({
         "src/server/domain/discount.ts",
         "src/server/domain/order-fsm.ts",
         "src/server/domain/split-bill.ts",
+        "src/server/domain/receipt-html.ts",
       ],
       thresholds: {
         lines: 80,
