@@ -44,6 +44,9 @@ yarn-error.log*
 # uploads
 /public/uploads/
 
+# local DB dumps (données perso / secrets possibles)
+/exports/
+
 # Serwist generated service worker
 /public/sw.js
 /public/sw.js.map

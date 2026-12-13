@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildContentSecurityPolicy } from "@/lib/security-headers";
-
-const SESSION_COOKIE = "better-auth.session_token";
+import { hasStaffSessionCookie } from "@/lib/session-cookie";
 
 const PROTECTED_PREFIXES = ["/admin", "/salle", "/caisse"];
 
@@ -13,7 +12,7 @@ export function middleware(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   // Cookie presence only — full session validity is enforced in Server Actions /
   // RSC via getSessionUser (defense in depth). Edge cannot cheaply hit Postgres.
-  const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
+  const hasSession = hasStaffSessionCookie(request.cookies);
 
   const isProtected = PROTECTED_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),

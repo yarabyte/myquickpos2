@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   requestStaffOtpAction,
@@ -33,6 +33,8 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [pin, setPin] = useState("");
   const [pending, startTransition] = useTransition();
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const otpVerifyLock = useRef(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -44,8 +46,13 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
     };
   }, [cooldown]);
 
+  function currentPhoneValue(): string {
+    const fromDom = phoneInputRef.current?.value ?? "";
+    return (fromDom || phone).trim();
+  }
+
   function staffPhoneE164(): string | null {
-    const trimmed = phone.trim();
+    const trimmed = currentPhoneValue();
     if (!trimmed) return null;
     const candidate = trimmed.startsWith("+")
       ? trimmed
@@ -77,11 +84,13 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
   }
 
   function verifyOtp(code: string) {
-    if (pending || code.length !== 6) return;
+    if (pending || otpVerifyLock.current || code.length !== 6) return;
+    otpVerifyLock.current = true;
     startTransition(async () => {
       setError(null);
       const result = await verifyStaffOtpAction({ phone, code });
       if (!result.ok) {
+        otpVerifyLock.current = false;
         setError("Code invalide ou expiré");
         setOtp("");
         return;
@@ -180,6 +189,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
                     +237
                   </span>
                   <Input
+                    ref={phoneInputRef}
                     id="phone"
                     inputMode="tel"
                     autoComplete="tel"
@@ -188,14 +198,13 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
                     onChange={(e) => {
                       setPhone(e.target.value);
                     }}
+                    onInput={(e) => {
+                      setPhone(e.currentTarget.value);
+                    }}
                   />
                 </div>
               </div>
-              <Button
-                className="w-full"
-                disabled={pending || phone.trim().length < 8}
-                onClick={sendOtp}
-              >
+              <Button className="w-full" disabled={pending} onClick={sendOtp}>
                 {fr.login.sendOtp}
               </Button>
             </>
