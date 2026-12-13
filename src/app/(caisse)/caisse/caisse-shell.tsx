@@ -326,7 +326,15 @@ export function CaisseShell({
     ),
   );
   const [floorSummaries, setFloorSummaries] = useState<
-    Record<string, { totalTtc: Money; covers: number; articleCount: number }>
+    Record<
+      string,
+      {
+        totalTtc: Money;
+        covers: number;
+        articleCount: number;
+        partyCount: number;
+      }
+    >
   >({});
   const [partyPickerTableId, setPartyPickerTableId] = useState<string | null>(
     null,
@@ -391,7 +399,12 @@ export function CaisseShell({
         });
       const summaries: Record<
         string,
-        { totalTtc: Money; covers: number; articleCount: number }
+        {
+          totalTtc: Money;
+          covers: number;
+          articleCount: number;
+          partyCount: number;
+        }
       > = {};
       for (const t of tables) {
         const agg = aggregateFloorSummary(t.id, perOrder);
@@ -400,6 +413,7 @@ export function CaisseShell({
             totalTtc: agg.totalTtc as Money,
             covers: agg.covers,
             articleCount: agg.articleCount,
+            partyCount: agg.partyCount,
           };
         }
       }
@@ -669,6 +683,7 @@ export function CaisseShell({
                   totalTtc: summary.totalTtc,
                   covers: summary.covers,
                   articleCount: summary.articleCount,
+                  partyCount: summary.partyCount,
                 }
               : {}),
           };
@@ -1499,7 +1514,7 @@ export function CaisseShell({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <OfflineRuntime pathLabel={fr.caisse.title} showInstall={false} />
+              <OfflineRuntime pathLabel={fr.caisse.title} />
               <button
                 type="button"
                 className={cn(

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -30,6 +31,7 @@ import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PinPad } from "@/components/app/pin-pad";
 import { ProductTile } from "@/components/app/product-tile";
 import { applyPendingSwUpdate } from "@/components/app/register-pwa";
+import { useIdleLock } from "@/components/app/use-idle-lock";
 import { TableGrid, type TableGridItem } from "@/components/app/table-grid";
 import { Button } from "@/components/ui/button";
 import {
@@ -136,6 +138,40 @@ function mapServerOrder(raw: {
   };
 }
 
+function partyChoicesFromOrders(
+  openOrders: ReadonlyArray<{
+    id: string;
+    tableId: string | null;
+    status: string;
+    covers: number;
+    lines: ReadonlyArray<{ status: string; qty: number; unitPrice: number }>;
+    partyLabel?: string | null;
+    billRequestedAt?: Date | string | null;
+  }>,
+  tableId: string,
+): PartyChoice[] {
+  return openOrders
+    .filter(
+      (o) =>
+        o.tableId === tableId && (o.status === "OPEN" || o.status === "SENT"),
+    )
+    .map((o) => {
+      const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
+      const totalTtc = activeLines.reduce(
+        (sum, l) => sum + l.qty * l.unitPrice,
+        0,
+      ) as Money;
+      return {
+        id: o.id,
+        partyLabel: effectivePartyLabel(o.partyLabel),
+        covers: o.covers,
+        totalTtc,
+        status: o.status as PosOrder["status"],
+        billRequested: Boolean(o.billRequestedAt),
+      };
+    });
+}
+
 export function SalleShell({
   restaurantName,
   tables,
@@ -174,7 +210,15 @@ export function SalleShell({
     ),
   );
   const [floorSummaries, setFloorSummaries] = useState<
-    Record<string, { totalTtc: Money; covers: number; articleCount: number }>
+    Record<
+      string,
+      {
+        totalTtc: Money;
+        covers: number;
+        articleCount: number;
+        partyCount: number;
+      }
+    >
   >({});
   const [pending, startTransition] = useTransition();
   const confirm = useConfirm();
@@ -210,7 +254,12 @@ export function SalleShell({
         });
       const summaries: Record<
         string,
-        { totalTtc: Money; covers: number; articleCount: number }
+        {
+          totalTtc: Money;
+          covers: number;
+          articleCount: number;
+          partyCount: number;
+        }
       > = {};
       for (const t of tables) {
         const agg = aggregateFloorSummary(t.id, perOrder);
@@ -219,6 +268,7 @@ export function SalleShell({
             totalTtc: agg.totalTtc as Money,
             covers: agg.covers,
             articleCount: agg.articleCount,
+            partyCount: agg.partyCount,
           };
         }
       }
@@ -228,16 +278,162 @@ export function SalleShell({
     }
   }, [tables]);
 
+  const orderIdRef = useRef(order?.id ?? null);
+  const pendingRef = useRef(pending);
+
+  useEffect(() => {
+    orderIdRef.current = order?.id ?? null;
+    pendingRef.current = pending;
+  }, [order?.id, pending]);
+
+  const refreshLiveFloor = useCallback(async () => {
+    try {
+      const openOrders = await listOpenOrdersAction({});
+      setFloorStatuses(
+        deriveFloorStatuses(
+          tables.map((t) => ({ id: t.id, status: t.status })),
+          openOrders.map((o) => ({
+            tableId: o.tableId,
+            status: o.status,
+            billRequested: Boolean(
+              (o as { billRequestedAt?: Date | string | null }).billRequestedAt,
+            ),
+          })),
+        ),
+      );
+      const perOrder = openOrders
+        .filter((o) => o.tableId)
+        .map((o) => {
+          const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
+          return {
+            tableId: o.tableId,
+            covers: o.covers,
+            totalTtc: activeLines.reduce(
+              (sum, l) => sum + l.qty * l.unitPrice,
+              0,
+            ),
+            articleCount: activeLines.reduce((n, l) => n + l.qty, 0),
+          };
+        });
+      const summaries: Record<
+        string,
+        {
+          totalTtc: Money;
+          covers: number;
+          articleCount: number;
+          partyCount: number;
+        }
+      > = {};
+      for (const t of tables) {
+        const agg = aggregateFloorSummary(t.id, perOrder);
+        if (agg) {
+          summaries[t.id] = {
+            totalTtc: agg.totalTtc as Money,
+            covers: agg.covers,
+            articleCount: agg.articleCount,
+            partyCount: agg.partyCount,
+          };
+        }
+      }
+      setFloorSummaries(summaries);
+      if (selectedTableId) {
+        let count = 1;
+        for (const [tableId, summary] of Object.entries(summaries)) {
+          if (tableId === selectedTableId) count = summary.partyCount;
+        }
+        setPartiesOnTable(count);
+      }
+
+      const currentId = orderIdRef.current;
+      if (!currentId) return;
+      const fresh = openOrders.find((o) => o.id === currentId);
+      if (!fresh) {
+        toast.success(fr.salle.tablePaid);
+        setSelectedTableId(null);
+        setOrder(null);
+        setTicketOpen(false);
+        setPostSendOpen(false);
+        setPartyPickerTableId(null);
+        setPartyChoices([]);
+        return;
+      }
+      if (!pendingRef.current) {
+        setOrder(mapServerOrder(fresh));
+      }
+    } catch {
+      /* keep last known statuses */
+    }
+  }, [tables, selectedTableId]);
+
   useEffect(() => {
     if (!unlocked) return;
-    if (selectedTableId) return;
     const id = window.setTimeout(() => {
-      void refreshFloorStatuses();
+      void refreshLiveFloor();
     }, 0);
     return () => {
       window.clearTimeout(id);
     };
-  }, [unlocked, selectedTableId, refreshFloorStatuses]);
+  }, [unlocked, selectedTableId, refreshLiveFloor]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+
+    let cancelled = false;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleRefresh() {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (!cancelled) void refreshLiveFloor();
+      }, 250);
+    }
+
+    const source = new EventSource("/api/salle/events");
+    const eventTypes = [
+      "order.updated",
+      "table.updated",
+      "bill.requested",
+      "session.updated",
+    ] as const;
+    for (const type of eventTypes) {
+      source.addEventListener(type, () => {
+        scheduleRefresh();
+      });
+    }
+    source.onmessage = () => {
+      scheduleRefresh();
+    };
+
+    const poll = window.setInterval(() => {
+      if (!cancelled) void refreshLiveFloor();
+    }, 4_000);
+
+    function onVisibility() {
+      if (document.visibilityState === "visible" && !cancelled) {
+        void refreshLiveFloor();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      source.close();
+      window.clearInterval(poll);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [unlocked, refreshLiveFloor]);
+
+  const lockTablet = useCallback(() => {
+    void applyPendingSwUpdate();
+    setUnlocked(false);
+    setPin("");
+  }, []);
+
+  useIdleLock(unlocked, () => {
+    lockTablet();
+    toast.message(fr.salle.idleLocked);
+  });
 
   const gridTables: TableGridItem[] = useMemo(
     () =>
@@ -254,6 +450,7 @@ export function SalleShell({
                 totalTtc: summary.totalTtc,
                 covers: summary.covers,
                 articleCount: summary.articleCount,
+                partyCount: summary.partyCount,
               }
             : {}),
         };
@@ -362,8 +559,11 @@ export function SalleShell({
     ? ` · ${effectivePartyLabel(order?.partyLabel)}`
     : "";
 
-  function createPartyOnTable(tableId: string, partyCovers: number) {
-    const nextCount = partyChoices.length + 1;
+  function createPartyOnTable(
+    tableId: string,
+    partyCovers: number,
+    partyCount = Math.max(partyChoices.length + 1, 1),
+  ) {
     startTransition(async () => {
       try {
         const id = uuidv7();
@@ -373,12 +573,39 @@ export function SalleShell({
           outlet: "SALLE",
           covers: partyCovers,
         });
-        openCreatedOrder(created, tableId, nextCount);
+        openCreatedOrder(created, tableId, partyCount);
       } catch {
         toast.error(fr.common.error);
         setSelectedTableId(null);
         setOrder(null);
         setPartyPickerTableId(null);
+      }
+    });
+  }
+
+  function startNewPartyOnCurrentTable() {
+    if (!selectedTableId) return;
+    const table = tables.find((t) => t.id === selectedTableId);
+    createPartyOnTable(
+      selectedTableId,
+      Math.min(2, table?.seats ?? 2),
+      partiesOnTable + 1,
+    );
+  }
+
+  function openPartyPicker(tableId: string) {
+    startTransition(async () => {
+      try {
+        const openOrders = await listOpenOrdersAction({});
+        const choices = partyChoicesFromOrders(openOrders, tableId);
+        if (choices.length === 0) {
+          toast.error(fr.common.error);
+          return;
+        }
+        setPartyPickerTableId(tableId);
+        setPartyChoices(choices);
+      } catch {
+        toast.error(fr.common.error);
       }
     });
   }
@@ -406,28 +633,7 @@ export function SalleShell({
           return;
         }
         setPartyPickerTableId(tableId);
-        setPartyChoices(
-          parties.map((o) => {
-            const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
-            const totalTtc = activeLines.reduce(
-              (sum, l) => sum + l.qty * l.unitPrice,
-              0,
-            ) as Money;
-            return {
-              id: o.id,
-              partyLabel: effectivePartyLabel(
-                (o as { partyLabel?: string | null }).partyLabel,
-              ),
-              covers: o.covers,
-              totalTtc,
-              status: o.status as PosOrder["status"],
-              billRequested: Boolean(
-                (o as { billRequestedAt?: Date | string | null })
-                  .billRequestedAt,
-              ),
-            };
-          }),
-        );
+        setPartyChoices(partyChoicesFromOrders(openOrders, tableId));
       } catch {
         toast.error(fr.common.error);
       }
@@ -752,6 +958,74 @@ export function SalleShell({
     </div>
   );
 
+  const partyPickerSheet = (
+    <Sheet
+      open={partyPickerTableId !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          setPartyPickerTableId(null);
+          setPartyChoices([]);
+        }
+      }}
+    >
+      <SheetContent
+        side="bottom"
+        className="flex max-h-[min(80dvh,100svh)] flex-col gap-3 px-4 pt-4"
+      >
+        <SheetHeader className="shrink-0 p-0">
+          <SheetTitle>
+            {fr.salle.partiesOnTable}
+            {partyPickerTableId
+              ? ` · T${tables.find((t) => t.id === partyPickerTableId)?.number ?? "?"}`
+              : ""}
+          </SheetTitle>
+        </SheetHeader>
+        <ul className="min-h-0 space-y-2 overflow-y-auto">
+          {partyChoices.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                disabled={pending}
+                className="border-border hover:bg-muted/50 flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left"
+                onClick={() => pickExistingParty(p.id)}
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold">{p.partyLabel}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {p.billRequested
+                      ? fr.salle.billRequested
+                      : p.status === "SENT"
+                        ? fr.salle.atCashier
+                        : fr.salle.orderInProgress}
+                    {" · "}
+                    {fr.salle.partyCovers.replace("{n}", String(p.covers))}
+                  </p>
+                </div>
+                <MoneyDisplay amount={p.totalTtc} size="sm" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Button
+          type="button"
+          className="h-12 w-full shrink-0"
+          disabled={pending || !partyPickerTableId}
+          onClick={() => {
+            if (!partyPickerTableId) return;
+            const table = tables.find((t) => t.id === partyPickerTableId);
+            createPartyOnTable(
+              partyPickerTableId,
+              Math.min(2, table?.seats ?? 2),
+              partyChoices.length + 1,
+            );
+          }}
+        >
+          {fr.salle.newParty}
+        </Button>
+      </SheetContent>
+    </Sheet>
+  );
+
   if (!unlocked) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
@@ -778,16 +1052,12 @@ export function SalleShell({
             <p className="text-muted-foreground text-sm">{waiterName}</p>
           </div>
           <div className="flex items-center gap-2">
-            <OfflineRuntime pathLabel={fr.salle.title} showInstall={false} />
+            <OfflineRuntime pathLabel={fr.salle.title} />
             <Button
               type="button"
               variant="outline"
               className="h-11"
-              onClick={() => {
-                void applyPendingSwUpdate();
-                setUnlocked(false);
-                setPin("");
-              }}
+              onClick={lockTablet}
             >
               Verrouiller
             </Button>
@@ -813,70 +1083,7 @@ export function SalleShell({
           </p>
         ) : null}
 
-        <Sheet
-          open={partyPickerTableId !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              setPartyPickerTableId(null);
-              setPartyChoices([]);
-            }
-          }}
-        >
-          <SheetContent
-            side="bottom"
-            className="flex max-h-[min(80dvh,100svh)] flex-col gap-3 px-4 pt-4"
-          >
-            <SheetHeader className="shrink-0 p-0">
-              <SheetTitle>
-                {fr.salle.partiesOnTable}
-                {partyPickerTableId
-                  ? ` · T${tables.find((t) => t.id === partyPickerTableId)?.number ?? "?"}`
-                  : ""}
-              </SheetTitle>
-            </SheetHeader>
-            <ul className="min-h-0 space-y-2 overflow-y-auto">
-              {partyChoices.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    className="border-border hover:bg-muted/50 flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left"
-                    onClick={() => pickExistingParty(p.id)}
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold">{p.partyLabel}</p>
-                      <p className="text-muted-foreground text-xs">
-                        {p.billRequested
-                          ? fr.salle.billRequested
-                          : p.status === "SENT"
-                            ? fr.salle.atCashier
-                            : fr.salle.orderInProgress}
-                        {" · "}
-                        {fr.salle.partyCovers.replace("{n}", String(p.covers))}
-                      </p>
-                    </div>
-                    <MoneyDisplay amount={p.totalTtc} size="sm" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <Button
-              type="button"
-              className="h-12 w-full shrink-0"
-              disabled={pending || !partyPickerTableId}
-              onClick={() => {
-                if (!partyPickerTableId) return;
-                const table = tables.find((t) => t.id === partyPickerTableId);
-                createPartyOnTable(
-                  partyPickerTableId,
-                  Math.min(2, table?.seats ?? 2),
-                );
-              }}
-            >
-              {fr.salle.newParty}
-            </Button>
-          </SheetContent>
-        </Sheet>
+        {partyPickerSheet}
       </main>
     );
   }
@@ -938,6 +1145,31 @@ export function SalleShell({
             </Button>
           </div>
         </header>
+
+        <div className="flex flex-wrap gap-2">
+          {partiesOnTable > 1 ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={pending || !selectedTableId}
+              onClick={() => {
+                if (selectedTableId) openPartyPicker(selectedTableId);
+              }}
+            >
+              {fr.salle.switchParty}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-11"
+            disabled={pending || !selectedTableId}
+            onClick={startNewPartyOnCurrentTable}
+          >
+            {fr.salle.newParty}
+          </Button>
+        </div>
 
         {isAtCashier && !order.billRequested ? (
           <div
@@ -1164,6 +1396,7 @@ export function SalleShell({
           });
         }}
       />
+      {partyPickerSheet}
     </main>
   );
 }

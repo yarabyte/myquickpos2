@@ -84,6 +84,24 @@ describe("table-floor-status", () => {
         { tableId: "t5", covers: 2, totalTtc: 7000, articleCount: 3 },
         { tableId: "t9", covers: 4, totalTtc: 1000, articleCount: 1 },
       ]),
-    ).toEqual({ totalTtc: 12_000, covers: 4, articleCount: 5 });
+    ).toEqual({
+      totalTtc: 12_000,
+      covers: 4,
+      articleCount: 5,
+      partyCount: 2,
+    });
+  });
+
+  it("compte un seul groupe sur une table", () => {
+    expect(
+      aggregateFloorSummary("t1", [
+        { tableId: "t1", covers: 4, totalTtc: 5000, articleCount: 1 },
+      ]),
+    ).toEqual({
+      totalTtc: 5000,
+      covers: 4,
+      articleCount: 1,
+      partyCount: 1,
+    });
   });
 });

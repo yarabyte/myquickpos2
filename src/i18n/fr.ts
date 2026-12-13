@@ -69,6 +69,8 @@ export const fr = {
     postSendTitle: "Envoyé à la caisse",
     postSendAddMore: "Ajouter encore",
     postSendFloor: "Plan de salle",
+    tablePaid: "Table encaissée — plan de salle à jour",
+    idleLocked: "Tablette verrouillée après 1 min d’inactivité",
     transfer: "Transférer",
     merge: "Fusionner",
     covers: "Couverts",
@@ -89,6 +91,8 @@ export const fr = {
     partiesOnTableHint:
       "Choisissez le groupe à ouvrir, ou créez-en un nouveau.",
     newParty: "Nouveau groupe",
+    switchParty: "Groupes",
+    partiesInCard: "{n} groupes",
     partyCovers: "{n} couv.",
     draftHint: "Brouillon — quantités modifiables",
     sentHint: "Envoyé — annulation manager requise",
@@ -700,6 +704,11 @@ export const fr = {
     installTitle: "Installer {path}",
     installHint:
       "Ajoutez cette page à l’écran d’accueil pour un usage hors ligne.",
+    installHintAndroid:
+      "Installez le raccourci : l’icône ouvrira directement cet écran.",
+    installHintIos:
+      "Sur iPhone ou iPad : touchez Partager, puis « Sur l’écran d’accueil ».",
+    installIosShare: "Partager → Sur l’écran d’accueil",
     installCta: "Installer",
     fallbackBody:
       "Connexion indisponible. Les écrans salle et caisse restent utilisables si déjà ouverts.",

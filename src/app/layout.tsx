@@ -13,9 +13,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "MyQuickPOS",
   description: "Gestion de restaurant — caisse, salle, fidélité",
+  manifest: "/api/manifest",
   appleWebApp: {
     capable: true,
     title: "MyQuickPOS",
+  },
+  icons: {
+    apple: [{ url: "/api/icons/180", sizes: "180x180", type: "image/png" }],
   },
 };
 

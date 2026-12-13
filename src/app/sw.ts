@@ -29,7 +29,8 @@ const serwist = new Serwist({
         url.pathname.startsWith("/api/auth") ||
         url.pathname.includes("otp") ||
         url.pathname.startsWith("/api/sync") ||
-        url.pathname.startsWith("/api/caisse"),
+        url.pathname.startsWith("/api/caisse") ||
+        url.pathname.startsWith("/api/salle"),
       handler: new NetworkOnly(),
     },
     {

@@ -62,17 +62,22 @@ export function aggregateFloorSummary(
     totalTtc: number;
     articleCount: number;
   }[],
-): { totalTtc: number; covers: number; articleCount: number } | null {
+): {
+  totalTtc: number;
+  covers: number;
+  articleCount: number;
+  partyCount: number;
+} | null {
   let totalTtc = 0;
   let covers = 0;
   let articleCount = 0;
-  let found = false;
+  let partyCount = 0;
   for (const o of openOrders) {
     if (o.tableId !== tableId) continue;
-    found = true;
+    partyCount += 1;
     totalTtc += o.totalTtc;
     covers += o.covers;
     articleCount += o.articleCount;
   }
-  return found ? { totalTtc, covers, articleCount } : null;
+  return partyCount > 0 ? { totalTtc, covers, articleCount, partyCount } : null;
 }

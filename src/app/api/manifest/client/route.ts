@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request-origin";
 import { buildClientManifest } from "@/server/domain/client-manifest";
+import { loadManifestBranding } from "@/server/services/manifest-branding";
 
 export const dynamic = "force-dynamic";
 
@@ -13,23 +13,8 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "RATE_LIMIT" }, { status: 429 });
   }
 
-  let name = "Restaurant";
-  let primary = "#18181b";
-  let secondary = "#f4f4f5";
-  try {
-    const settings = await prisma.settings.findUnique({
-      where: { id: "default" },
-    });
-    if (settings) {
-      name = settings.name;
-      primary = settings.primary;
-      secondary = settings.secondary;
-    }
-  } catch {
-    /* fallback branding */
-  }
-
-  return NextResponse.json(buildClientManifest({ name, primary, secondary }), {
+  const branding = await loadManifestBranding();
+  return NextResponse.json(buildClientManifest(branding), {
     headers: {
       "Content-Type": "application/manifest+json",
       "Cache-Control": "public, max-age=300",

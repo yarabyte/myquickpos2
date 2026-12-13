@@ -17,6 +17,7 @@ export type TableGridItem = {
   totalTtc?: Money;
   covers?: number;
   articleCount?: number;
+  partyCount?: number;
 };
 
 type TableGridProps = {
@@ -52,6 +53,11 @@ export function TableGrid({ tables, onSelect, className }: TableGridProps) {
             fr.salle.articlesShort.replace("{n}", String(table.articleCount)),
           );
         }
+        if (busy && table.partyCount !== undefined && table.partyCount > 1) {
+          meta.push(
+            fr.salle.partiesInCard.replace("{n}", String(table.partyCount)),
+          );
+        }
 
         return (
           <button
@@ -73,8 +79,10 @@ export function TableGrid({ tables, onSelect, className }: TableGridProps) {
                 "border-accent bg-accent/15 text-foreground hover:bg-accent/25 motion-safe:animate-pulse",
             )}
             aria-label={`Table ${table.number}, ${statusLabel(table.status)}${
-              table.totalTtc !== undefined ? `, ${table.totalTtc} XAF` : ""
-            }`}
+              table.partyCount !== undefined && table.partyCount > 1
+                ? `, ${fr.salle.partiesInCard.replace("{n}", String(table.partyCount))}`
+                : ""
+            }${table.totalTtc !== undefined ? `, ${table.totalTtc} XAF` : ""}`}
           >
             <div className="flex w-full items-start justify-between gap-2">
               <span className="text-xl font-semibold tabular-nums">
