@@ -25,6 +25,8 @@ enum OtpPurpose {
 enum DeviceKind {
   TABLET
   POS
+  MANAGER
+  ADMIN
 }
 
 /// Singleton restaurant settings (id always "default").

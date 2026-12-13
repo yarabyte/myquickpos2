@@ -29,6 +29,10 @@ export const fr = {
     phoneInvalid: "Numéro incorrect",
     otpHint:
       "Si ce numéro est enregistré et actif, le code est envoyé sur WhatsApp.",
+    noDevice:
+      "Aucun appareil sur ce navigateur. L’OTP WhatsApp fonctionne sans appareil. Le PIN se débloque après appairage (Admin → Appareils).",
+    noDeviceDev:
+      "Aucun appareil enregistré sur ce navigateur. Ouvre d’abord le lien d’appairage /api/dev/device?token=… (même hôte que cette page — localhost, 127.0.0.1 ou IP LAN), puis reviens ici pour le PIN.",
   },
   pin: {
     clear: "Effacer",
@@ -603,6 +607,8 @@ export const fr = {
     nameSaved: "Nom de l’appareil enregistré",
     kindTablet: "Tablette",
     kindPos: "Caisse",
+    kindManager: "Manager",
+    kindAdmin: "Admin",
     generate: "Générer le code d’appairage",
     pairingCode: "Code d’appairage",
     pairingLink: "Lien d’appairage",

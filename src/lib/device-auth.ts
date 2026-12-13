@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
+import type { AppDeviceKind } from "@/lib/device-kind";
 import { prisma } from "@/lib/db";
 import { DEVICE_COOKIE, resolveDeviceByToken } from "@/server/services/devices";
 
 export async function requireDeviceFromCookie(): Promise<{
   id: string;
   name: string;
-  kind: "TABLET" | "POS";
+  kind: AppDeviceKind;
   stationCode: string;
 }> {
   const jar = await cookies();

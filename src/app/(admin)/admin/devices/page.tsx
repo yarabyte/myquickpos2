@@ -1,4 +1,4 @@
-import { MonitorSmartphone, Tablet } from "lucide-react";
+import { Briefcase, MonitorSmartphone, Shield, Tablet } from "lucide-react";
 import { redirect } from "next/navigation";
 import { DeviceNameEditor } from "@/components/app/device-name-editor";
 import { DevicePairingPanel } from "@/components/app/device-pairing-panel";
@@ -6,6 +6,7 @@ import { DevicePrintTokenButton } from "@/components/app/device-print-token-butt
 import { DeviceUsersPanel } from "@/components/app/device-users-panel";
 import { Badge } from "@/components/ui/badge";
 import { fr } from "@/i18n/fr";
+import { deviceKindLabel, isPrintableDeviceKind } from "@/lib/device-kind";
 import { prisma } from "@/lib/db";
 import { Permission, Role, can } from "@/lib/rbac";
 import { getSessionUser } from "@/lib/session";
@@ -82,9 +83,15 @@ export default async function DevicesPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {devices.map((d) => {
-              const KindIcon = d.kind === "POS" ? MonitorSmartphone : Tablet;
-              const kindLabel =
-                d.kind === "POS" ? fr.devices.kindPos : fr.devices.kindTablet;
+              const KindIcon =
+                d.kind === "POS"
+                  ? MonitorSmartphone
+                  : d.kind === "MANAGER"
+                    ? Briefcase
+                    : d.kind === "ADMIN"
+                      ? Shield
+                      : Tablet;
+              const kindLabel = deviceKindLabel(d.kind);
               return (
                 <article
                   key={d.id}
@@ -130,7 +137,7 @@ export default async function DevicesPage() {
 
                   {d.isActive ? (
                     <>
-                      {d.kind === "POS" ? (
+                      {isPrintableDeviceKind(d.kind) ? (
                         <DevicePrintTokenButton deviceId={d.id} />
                       ) : null}
                       <DeviceUsersPanel

@@ -18,7 +18,7 @@ export type BootstrapResponse = {
   device: {
     id: string;
     name: string;
-    kind: "TABLET" | "POS";
+    kind: "TABLET" | "POS" | "MANAGER" | "ADMIN";
     stationCode: string;
     ephemeralManagerPinExpiresAt: string | null;
   };

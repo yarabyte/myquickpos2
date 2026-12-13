@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createAction } from "@/lib/action";
 import { prisma } from "@/lib/db";
+import { DEVICE_KINDS } from "@/lib/device-kind";
 import { Permission } from "@/lib/rbac";
 import { buildActionContext, getRequestIp } from "@/lib/session";
 import {
@@ -18,7 +19,7 @@ export const createPairingAction = createAction({
   schema: z
     .object({
       name: z.string().min(1).max(80),
-      kind: z.enum(["TABLET", "POS"]),
+      kind: z.enum(DEVICE_KINDS),
     })
     .strict(),
   permission: Permission.DEVICE_MANAGE,

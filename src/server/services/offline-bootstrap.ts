@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import type { AppDeviceKind } from "@/lib/device-kind";
 
 export type BootstrapPayload = {
   version: string;
@@ -13,7 +14,7 @@ export type BootstrapPayload = {
   device: {
     id: string;
     name: string;
-    kind: "TABLET" | "POS";
+    kind: AppDeviceKind;
     stationCode: string;
     ephemeralManagerPinExpiresAt: string | null;
   };

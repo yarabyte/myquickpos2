@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { LoginForm } from "@/components/app/login-form";
 import { prisma } from "@/lib/db";
 import { fr } from "@/i18n/fr";
+import { deviceKindLabel } from "@/lib/device-kind";
 import { DEVICE_COOKIE, resolveDeviceByToken } from "@/server/services/devices";
 
 export default async function LoginPage() {
@@ -16,15 +17,13 @@ export default async function LoginPage() {
         <p className="text-muted-foreground text-sm">{fr.login.title}</p>
         {device ? (
           <p className="text-sm text-emerald-700">
-            Appareil : {device.name} ({device.kind}) — onglet PIN OK
+            Appareil : {device.name} ({deviceKindLabel(device.kind)}) — onglet
+            PIN OK
           </p>
+        ) : process.env.NODE_ENV === "production" ? (
+          <p className="text-muted-foreground text-sm">{fr.login.noDevice}</p>
         ) : (
-          <p className="text-destructive text-sm">
-            Aucun appareil enregistré sur ce navigateur. Ouvre d’abord le lien
-            d’appairage <code className="text-xs">/api/dev/device?token=…</code>{" "}
-            (même hôte que cette page — localhost, 127.0.0.1 ou IP LAN), puis
-            reviens ici pour le PIN.
-          </p>
+          <p className="text-destructive text-sm">{fr.login.noDeviceDev}</p>
         )}
       </div>
       <LoginForm initialTab={device ? "pin" : "otp"} />

@@ -9,6 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fr } from "@/i18n/fr";
+import {
+  DEVICE_KINDS,
+  deviceKindLabel,
+  type AppDeviceKind,
+} from "@/lib/device-kind";
 import { cn } from "@/lib/utils";
 
 const timeFmt = new Intl.DateTimeFormat("fr-FR", {
@@ -20,7 +25,7 @@ const timeFmt = new Intl.DateTimeFormat("fr-FR", {
 
 export function DevicePairingPanel() {
   const [name, setName] = useState("Tablette salle");
-  const [kind, setKind] = useState<"TABLET" | "POS">("TABLET");
+  const [kind, setKind] = useState<AppDeviceKind>("TABLET");
   const [code, setCode] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<Date | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -73,38 +78,27 @@ export function DevicePairingPanel() {
           />
         </div>
         <div
-          className="bg-muted flex gap-1 rounded-lg p-1"
+          className="bg-muted flex flex-wrap gap-1 rounded-lg p-1"
           role="group"
           aria-label="Type d’appareil"
         >
-          <button
-            type="button"
-            className={cn(
-              "rounded-md px-3 py-2 text-sm transition-colors",
-              kind === "TABLET"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-            onClick={() => {
-              setKind("TABLET");
-            }}
-          >
-            {fr.devices.kindTablet}
-          </button>
-          <button
-            type="button"
-            className={cn(
-              "rounded-md px-3 py-2 text-sm transition-colors",
-              kind === "POS"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-            onClick={() => {
-              setKind("POS");
-            }}
-          >
-            {fr.devices.kindPos}
-          </button>
+          {DEVICE_KINDS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={cn(
+                "rounded-md px-3 py-2 text-sm transition-colors",
+                kind === value
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => {
+                setKind(value);
+              }}
+            >
+              {deviceKindLabel(value)}
+            </button>
+          ))}
         </div>
       </div>
 
