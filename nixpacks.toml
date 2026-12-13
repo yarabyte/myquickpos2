@@ -18,8 +18,8 @@ cmds = [
 ]
 
 [start]
-# Traefik (Coolify) joint le conteneur : écouter 0.0.0.0, pas localhost.
-cmd = "HOSTNAME=0.0.0.0 PORT=${PORT:-3000} node .next/standalone/server.js"
+# Traefik joint le conteneur : écouter 0.0.0.0. Le worker WhatsApp tourne avec le site.
+cmd = "sh scripts/start-prod.sh"
 
 # Coolify
 # - Variables runtime + « Available at Buildtime » : DATABASE_URL, AUTH_SECRET,
