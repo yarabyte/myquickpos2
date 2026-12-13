@@ -30,6 +30,7 @@ export default async function AdminSettingsPage() {
       <BrandingForm
         initial={{
           name: settings.name,
+          logoUrl: settings.logoUrl,
           primary: settings.primary,
           secondary: settings.secondary,
           accent: settings.accent,

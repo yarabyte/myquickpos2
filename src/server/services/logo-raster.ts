@@ -2,8 +2,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { LogoRaster } from "@/server/domain/print-payload";
+import {
+  detectLogoMime,
+  getUploadsDir,
+  isSafeUploadFilename,
+} from "@/server/services/upload-files";
 
 const MAX_WIDTH = 384; // ~48mm at 203 dpi on 80mm paper
+const TICKET_LOGO_WIDTH = 280;
 
 function packMonoBits(
   raw: Buffer,
@@ -25,23 +31,44 @@ function packMonoBits(
   return { widthBytes, data };
 }
 
+function resolveUploadPath(
+  logoUrl: string | null | undefined,
+  uploadsDir?: string,
+): string | null {
+  if (!logoUrl?.startsWith("/uploads/")) {
+    return null;
+  }
+  const filename = path.basename(logoUrl);
+  if (!isSafeUploadFilename(filename)) {
+    return null;
+  }
+  return path.join(uploadsDir ?? getUploadsDir(), filename);
+}
+
+async function readUpload(
+  logoUrl: string | null | undefined,
+  uploadsDir?: string,
+): Promise<Buffer | null> {
+  const filePath = resolveUploadPath(logoUrl, uploadsDir);
+  if (!filePath) return null;
+  try {
+    return await readFile(filePath);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Load a local /uploads logo and convert to ESC/POS 1-bit raster.
  * Returns null if missing or conversion fails.
  */
 export async function loadLogoRaster(
   logoMonoUrl: string | null | undefined,
+  options?: { uploadsDir?: string },
 ): Promise<LogoRaster | null> {
-  if (!logoMonoUrl?.startsWith("/uploads/")) {
-    return null;
-  }
-  const filename = path.basename(logoMonoUrl);
-  if (!filename || filename.includes("..")) {
-    return null;
-  }
-  const filePath = path.join(process.cwd(), "public", "uploads", filename);
+  const input = await readUpload(logoMonoUrl, options?.uploadsDir);
+  if (!input) return null;
   try {
-    const input = await readFile(filePath);
     const { data, info } = await sharp(input)
       .resize({ width: MAX_WIDTH, withoutEnlargement: true })
       .greyscale()
@@ -58,5 +85,30 @@ export async function loadLogoRaster(
     };
   } catch {
     return null;
+  }
+}
+
+/** Compact color logo as a data URL for browser-printed tickets. */
+export async function loadLogoDataUrl(
+  logoUrl: string | null | undefined,
+  options?: { uploadsDir?: string },
+): Promise<string | null> {
+  const input = await readUpload(logoUrl, options?.uploadsDir);
+  if (!input) return null;
+  try {
+    const webp = await sharp(input)
+      .resize({
+        width: TICKET_LOGO_WIDTH,
+        height: 160,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 82 })
+      .toBuffer();
+    return `data:image/webp;base64,${webp.toString("base64")}`;
+  } catch {
+    const mime = detectLogoMime(input);
+    if (!mime) return null;
+    return `data:${mime};base64,${input.toString("base64")}`;
   }
 }

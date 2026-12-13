@@ -21,6 +21,7 @@ const ALLOWLIST_RAW_ACTIONS = new Set([
   "requestCustomerOtpAction",
   "verifyCustomerLoginAction",
   "completeCustomerSignupAction",
+  "activateCustomerByLinkAction",
   "getCustomerMeAction",
   "updateMyProfileAction",
   "updateMyConsentsAction",

@@ -3,6 +3,8 @@
  * Keep copy plain (no HTML); variables are escaped for WhatsApp text.
  */
 
+export const CUSTOMER_ACTIVATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export function sanitizeWhatsAppFragment(
   value: string,
   maxLen: number,
@@ -23,6 +25,14 @@ export function buildCustomerSpaceLink(
   return `${base}/c?${params.toString()}`;
 }
 
+export function buildCustomerActivationLink(
+  appUrl: string,
+  token: string,
+): string {
+  const base = appUrl.replace(/\/$/, "");
+  return `${base}/c/activer/${encodeURIComponent(token)}`;
+}
+
 export function buildExpressWelcomeMessage(input: {
   firstName: string;
   restaurantName: string;
@@ -41,7 +51,7 @@ export function buildExpressWelcomeMessage(input: {
     "",
     `Bienvenue chez ${resto}.${numberLine}`,
     "",
-    "Ouvrez votre espace client pour recevoir un code WhatsApp et activer votre compte :",
+    "Ouvrez ce lien pour accéder à votre espace client :",
     input.link,
   ].join("\n");
 }

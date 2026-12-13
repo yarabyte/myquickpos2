@@ -96,4 +96,19 @@ describe("print-payload", () => {
     expect(paymentsIncludeCash([{ method: "CASH" }])).toBe(true);
     expect(paymentsIncludeCash([{ method: "CARD" }])).toBe(false);
   });
+
+  it("attache le logo data URL au ticket", () => {
+    const payload = assembleTicketPayload({
+      branding,
+      fiscalNumber: 2,
+      lines: [{ qty: 1, name: "Buffet", unitPrice: 5000 }],
+      totalHt: 4200,
+      totalVat: 800,
+      totalTtc: 5000,
+      payments: [{ method: "CASH", amount: 5000 }],
+      logoDataUrl:
+        "data:image/webp;base64,UklGRhYAAABXRUJQVlA4TAoAAAAvAAAAAAfQ//73v/+BiQA=",
+    });
+    expect(payload.logoDataUrl).toMatch(/^data:image\/webp;base64,/);
+  });
 });

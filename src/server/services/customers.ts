@@ -3,9 +3,10 @@ import { getEnv } from "@/lib/env";
 import { maskPhoneDisplay, normalizePhone } from "@/lib/phone";
 import { phoneFieldsForUser } from "@/lib/user-phone";
 import {
-  buildCustomerSpaceLink,
+  buildCustomerActivationLink,
   buildExpressWelcomeMessage,
 } from "@/server/domain/customer-activation";
+import { issueCustomerActivationToken } from "@/server/services/customer-activation-token";
 import { formatCustomerNumber } from "@/server/domain/customer-number";
 import { signCustomerQr } from "@/server/domain/customer-qr";
 import { WhatsAppPriority } from "@/server/domain/whatsapp-priority";
@@ -174,7 +175,11 @@ export async function createExpressCustomer(
     select: { name: true },
   });
   const restaurantName = settings?.name?.trim() || "MyQuickPOS";
-  const link = buildCustomerSpaceLink(appUrl, created.customer.phone);
+  const activationToken = await issueCustomerActivationToken(
+    db,
+    created.customer.id,
+  );
+  const link = buildCustomerActivationLink(appUrl, activationToken);
   const body = buildExpressWelcomeMessage({
     firstName: created.customer.firstName ?? input.firstName,
     restaurantName,

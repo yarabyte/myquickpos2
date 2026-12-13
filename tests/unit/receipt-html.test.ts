@@ -114,4 +114,45 @@ describe("buildPrintHtml", () => {
     expect(z).toContain("-500");
     expect(z).toContain("Fin");
   });
+
+  it("affiche le logo du ticket quand la data URL est sûre", () => {
+    const html = buildPrintHtml({
+      printJobId: "j6",
+      kind: PrintJobKind.RECEIPT,
+      openDrawer: false,
+      payload: {
+        restaurantName: "O Jamila",
+        fiscalNumber: 1,
+        lines: [],
+        totalHt: 0,
+        totalVat: 0,
+        totalTtc: 0,
+        payments: [],
+        logoDataUrl:
+          "data:image/webp;base64,UklGRhYAAABXRUJQVlA4TAoAAAAvAAAAAAfQ//73v/+BiQA=",
+      },
+    });
+    expect(html).toContain('src="data:image/webp;base64,');
+    expect(html).toContain('alt="O Jamila"');
+  });
+
+  it("ignore une data URL de logo non sûre", () => {
+    const html = buildPrintHtml({
+      printJobId: "j7",
+      kind: PrintJobKind.RECEIPT,
+      openDrawer: false,
+      payload: {
+        restaurantName: "O Jamila",
+        fiscalNumber: 1,
+        lines: [],
+        totalHt: 0,
+        totalVat: 0,
+        totalTtc: 0,
+        payments: [],
+        logoDataUrl: "javascript:alert(1)",
+      },
+    });
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("javascript:");
+  });
 });

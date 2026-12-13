@@ -34,6 +34,17 @@ function row(label: string, value: string): string {
   return `<div class="row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
 }
 
+const SAFE_LOGO_DATA_URL =
+  /^data:image\/(?:webp|png|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
+
+function logoImg(payload: TicketPayload): string {
+  const src = payload.logoDataUrl;
+  if (!src || src.length > 180_000 || !SAFE_LOGO_DATA_URL.test(src)) {
+    return "";
+  }
+  return `<img class="logo" src="${src}" alt="${escapeHtml(payload.restaurantName)}" />`;
+}
+
 function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
   const lines = payload.lines
     .map(
@@ -46,6 +57,7 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
     .join("");
 
   return `
+    ${logoImg(payload)}
     <h1>${escapeHtml(payload.restaurantName)}</h1>
     ${payload.legalName ? `<p>${escapeHtml(payload.legalName)}</p>` : ""}
     ${payload.address ? `<p>${escapeHtml(payload.address)}</p>` : ""}
@@ -107,6 +119,7 @@ export function buildPrintHtml(instruction: PrintInstruction): string {
   <style>
     @page { size: 80mm auto; margin: 4mm; }
     body { font-family: ui-monospace, monospace; font-size: 12px; width: 72mm; margin: 0 auto; color: #000; }
+    .logo { display: block; max-width: 48mm; max-height: 22mm; margin: 0 auto 6px; object-fit: contain; }
     h1 { font-size: 16px; text-align: center; margin: 0 0 6px; }
     p { margin: 2px 0; text-align: center; }
     .dup { font-weight: 700; letter-spacing: 0.08em; }

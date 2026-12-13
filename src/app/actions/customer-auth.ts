@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { normalizePhone } from "@/lib/phone";
+import { rateLimit } from "@/lib/rate-limit";
 import {
   createSessionForUser,
   destroySession,
@@ -24,6 +25,7 @@ import {
   updateConsents,
   updateCustomerSelfProfile,
 } from "@/server/services/customers";
+import { consumeCustomerActivationToken } from "@/server/services/customer-activation-token";
 import { QueuedWhatsAppSender } from "@/server/services/whatsapp";
 
 const sender = new QueuedWhatsAppSender(prisma);
@@ -168,6 +170,48 @@ export async function completeCustomerSignupAction(raw: unknown) {
     }
     throw error;
   }
+}
+
+const activationTokenSchema = z
+  .object({
+    token: z
+      .string()
+      .min(40)
+      .max(80)
+      .regex(/^[A-Za-z0-9_-]+$/),
+  })
+  .strict();
+
+export async function activateCustomerByLinkAction(raw: unknown) {
+  const parsed = activationTokenSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false as const, reason: "INVALID" as const };
+  }
+
+  const ip = (await getRequestIp()) ?? "0.0.0.0";
+  try {
+    await rateLimit(`customer-activate:${ip}`, 20, 3600);
+  } catch {
+    return { ok: false as const, reason: "RATE_LIMIT" as const };
+  }
+
+  const consumed = await consumeCustomerActivationToken(
+    prisma,
+    parsed.data.token,
+  );
+  if (!consumed) {
+    return { ok: false as const, reason: "INVALID" as const };
+  }
+
+  await createSessionForUser(consumed.userId, { customer: true });
+  await audit({
+    actorId: consumed.userId,
+    ip,
+    action: "customer.activate_link",
+    entityType: "Customer",
+    entityId: consumed.customerId,
+  });
+  return { ok: true as const };
 }
 
 export async function getCustomerMeAction() {

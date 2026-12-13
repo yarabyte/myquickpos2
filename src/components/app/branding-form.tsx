@@ -1,10 +1,16 @@
 "use client";
 
-import { CheckCircle2, Palette, Building2, Receipt } from "lucide-react";
+import {
+  CheckCircle2,
+  ImagePlus,
+  Palette,
+  Building2,
+  Receipt,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { updateBrandingAction } from "@/app/actions/settings";
+import { updateBrandingAction, uploadLogoAction } from "@/app/actions/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +25,7 @@ import {
 type Props = {
   initial: {
     name: string;
+    logoUrl: string | null;
     primary: string;
     secondary: string;
     accent: string;
@@ -49,6 +56,19 @@ function percentToBps(raw: string): number {
   return Math.round(n * 100);
 }
 
+const MAX_LOGO_BYTES = 1024 * 1024;
+const LOGO_TYPES = new Set(["image/png", "image/webp", "image/svg+xml"]);
+
+async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
 export function BrandingForm({ initial }: Props) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
@@ -56,6 +76,33 @@ export function BrandingForm({ initial }: Props) {
     bpsToPercent(initial.vatRateBps),
   );
   const [pending, startTransition] = useTransition();
+  const [logoUrl, setLogoUrl] = useState(initial.logoUrl);
+  const [logoPending, setLogoPending] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function onLogoSelected(file: File | undefined) {
+    if (!file) return;
+    if (
+      file.size > MAX_LOGO_BYTES ||
+      (file.type && !LOGO_TYPES.has(file.type))
+    ) {
+      toast.error(fr.settings.logoInvalid);
+      return;
+    }
+    setLogoPending(true);
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const saved = await uploadLogoAction({ dataBase64 });
+      setLogoUrl(saved.logoUrl ?? null);
+      toast.success(fr.settings.logoSaved);
+      router.refresh();
+    } catch {
+      toast.error(fr.settings.logoError);
+    } finally {
+      setLogoPending(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
 
   const previewFg = pickForeground(form.primary);
   const accentFg = pickForeground(form.accent);
@@ -116,6 +163,46 @@ export function BrandingForm({ initial }: Props) {
             <p className="text-muted-foreground text-xs">
               {fr.settings.identityHint}
             </p>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="settings-logo">{fr.settings.logo}</Label>
+          <p className="text-muted-foreground text-xs">
+            {fr.settings.logoHint}
+          </p>
+          <div className="flex items-center gap-3">
+            <div className="bg-muted flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border">
+              {logoUrl ? (
+                // Logo local /uploads — <img> volontaire (pas next/image, SVG possible).
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={logoUrl}
+                  alt={form.name || fr.settings.logo}
+                  className="max-h-16 max-w-16 object-contain"
+                />
+              ) : (
+                <ImagePlus
+                  className="text-muted-foreground size-5"
+                  aria-hidden
+                />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Input
+                ref={fileInputRef}
+                id="settings-logo"
+                type="file"
+                accept="image/png,image/webp,image/svg+xml,.png,.webp,.svg"
+                disabled={logoPending}
+                onChange={(event) => {
+                  void onLogoSelected(event.target.files?.[0]);
+                }}
+              />
+              <p className="text-muted-foreground text-xs">
+                {fr.settings.logoUpload}
+              </p>
+            </div>
           </div>
         </div>
 

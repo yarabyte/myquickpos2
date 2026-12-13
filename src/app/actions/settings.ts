@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createAction } from "@/lib/action";
 import { prisma } from "@/lib/db";
+import { rateLimit } from "@/lib/rate-limit";
 import { Permission } from "@/lib/rbac";
 import { buildActionContext } from "@/lib/session";
 import { meetsWcagAa, pickForeground } from "@/server/domain/branding";
+import { saveLogoUpload } from "@/server/services/logo-upload";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -70,5 +72,63 @@ export const updateBrandingAction = createAction({
     // Branding CSS vars live on the root layout — force a refresh everywhere.
     revalidatePath("/", "layout");
     return settings;
+  },
+});
+
+export const uploadLogoAction = createAction({
+  name: "uploadLogo",
+  schema: z
+    .object({
+      dataBase64: z.string().min(8).max(1_400_000),
+    })
+    .strict(),
+  permission: Permission.SETTINGS_MANAGE,
+  auditAction: "settings.logo_upload",
+  getContext: buildActionContext,
+  handler: async (input, ctx) => {
+    await rateLimit(`logo-upload:${ctx.user.id}`, 10, 3600);
+    if (ctx.ip) {
+      await rateLimit(`logo-upload:ip:${ctx.ip}`, 20, 3600);
+    }
+
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(input.dataBase64, "base64");
+    } catch {
+      throw new Error("BAD_REQUEST");
+    }
+    if (buffer.byteLength < 8) {
+      throw new Error("BAD_REQUEST");
+    }
+
+    let saved: { logoUrl: string; logoMonoUrl: string };
+    try {
+      saved = await saveLogoUpload(buffer);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "BAD_REQUEST";
+      if (code === "FILE_TOO_LARGE" || code === "INVALID_TYPE") {
+        throw new Error("BAD_REQUEST");
+      }
+      throw error;
+    }
+
+    const settings = await prisma.settings.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        logoUrl: saved.logoUrl,
+        logoMonoUrl: saved.logoMonoUrl,
+      },
+      update: {
+        logoUrl: saved.logoUrl,
+        logoMonoUrl: saved.logoMonoUrl,
+      },
+    });
+    revalidatePath("/", "layout");
+    revalidatePath("/admin/settings");
+    return {
+      logoUrl: settings.logoUrl,
+      logoMonoUrl: settings.logoMonoUrl,
+    };
   },
 });

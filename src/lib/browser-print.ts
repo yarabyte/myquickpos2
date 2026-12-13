@@ -1,6 +1,29 @@
 import { buildPrintHtml } from "@/server/domain/receipt-html";
 import type { PrintInstruction } from "@/server/domain/print-payload";
 
+function waitForTicketImages(doc: Document): Promise<void> {
+  const images = [...doc.querySelectorAll("img")];
+  if (images.length === 0) {
+    return Promise.resolve();
+  }
+  return Promise.all(
+    images.map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            resolve();
+          };
+          img.addEventListener("load", done, { once: true });
+          img.addEventListener("error", done, { once: true });
+        }),
+    ),
+  ).then(() => undefined);
+}
+
 /**
  * Impression navigateur : aucune config locale.
  * Le dialogue système s’ouvre sur l’imprimante déjà installée sur le poste.
@@ -33,10 +56,19 @@ export function printInstructionInBrowser(
   frameDoc.open();
   frameDoc.write(html);
   frameDoc.close();
-  frameWindow.focus();
-  frameWindow.print();
-  window.setTimeout(() => {
-    iframe.remove();
-  }, 1500);
+
+  let printed = false;
+  const printAndCleanup = () => {
+    if (printed) return;
+    printed = true;
+    frameWindow.focus();
+    frameWindow.print();
+    window.setTimeout(() => {
+      iframe.remove();
+    }, 1500);
+  };
+
+  void waitForTicketImages(frameDoc).then(printAndCleanup);
+  window.setTimeout(printAndCleanup, 1200);
   return true;
 }

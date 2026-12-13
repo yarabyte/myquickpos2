@@ -8,13 +8,14 @@ import {
   type ReportZPayload,
   type TicketPayload,
 } from "@/server/domain/print-payload";
-import { loadLogoRaster } from "@/server/services/logo-raster";
+import { loadLogoDataUrl, loadLogoRaster } from "@/server/services/logo-raster";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
 async function loadBranding(db: DbClient): Promise<{
   branding: BrandingForPrint;
   logoMonoUrl: string | null;
+  logoUrl: string | null;
 }> {
   const settings = await db.settings.findUnique({ where: { id: "default" } });
   return {
@@ -26,6 +27,7 @@ async function loadBranding(db: DbClient): Promise<{
       receiptFooter: settings?.receiptFooter ?? null,
     },
     logoMonoUrl: settings?.logoMonoUrl ?? null,
+    logoUrl: settings?.logoUrl ?? null,
   };
 }
 
@@ -66,8 +68,11 @@ export async function buildTicketPrintPayload(
     customerNumber = customer?.customerNumber ?? null;
   }
 
-  const { branding, logoMonoUrl } = await loadBranding(db);
-  const logoRaster = await loadLogoRaster(logoMonoUrl);
+  const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
+  const [logoRaster, logoDataUrl] = await Promise.all([
+    loadLogoRaster(logoMonoUrl),
+    loadLogoDataUrl(logoUrl),
+  ]);
 
   return assembleTicketPayload({
     branding,
@@ -91,6 +96,7 @@ export async function buildTicketPrintPayload(
     qrUrl: customerQrUrl(),
     duplicate: options?.duplicate === true,
     logoRaster,
+    logoDataUrl,
   });
 }
 
@@ -107,8 +113,11 @@ export async function buildVoucherPrintPayload(
     voucherTokens: string[];
   },
 ): Promise<TicketPayload> {
-  const { branding, logoMonoUrl } = await loadBranding(db);
-  const logoRaster = await loadLogoRaster(logoMonoUrl);
+  const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
+  const [logoRaster, logoDataUrl] = await Promise.all([
+    loadLogoRaster(logoMonoUrl),
+    loadLogoDataUrl(logoUrl),
+  ]);
   return assembleVoucherTicketPayload({
     branding,
     fiscalNumber: input.fiscalNumber,
@@ -120,6 +129,7 @@ export async function buildVoucherPrintPayload(
     totalVat: input.totalVat,
     voucherTokens: input.voucherTokens,
     logoRaster,
+    logoDataUrl,
   });
 }
 

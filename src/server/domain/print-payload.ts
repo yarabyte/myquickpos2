@@ -61,6 +61,11 @@ export const ticketPayloadSchema = z
     duplicate: z.boolean().optional(),
     footer: z.string().max(500).optional(),
     logoRaster: logoRasterSchema.optional(),
+    logoDataUrl: z
+      .string()
+      .regex(/^data:image\/(?:webp|png|svg\+xml);base64,[A-Za-z0-9+/]+=*$/)
+      .max(180_000)
+      .optional(),
   })
   .strict();
 
@@ -123,6 +128,7 @@ export function assembleTicketPayload(input: {
   qrUrl?: string | null;
   duplicate?: boolean;
   logoRaster?: LogoRaster | null;
+  logoDataUrl?: string | null;
 }): TicketPayload {
   const lines = input.lines
     .filter((l) => l.status !== "VOIDED")
@@ -174,6 +180,9 @@ export function assembleTicketPayload(input: {
   if (input.logoRaster) {
     payload.logoRaster = input.logoRaster;
   }
+  if (input.logoDataUrl) {
+    payload.logoDataUrl = input.logoDataUrl;
+  }
 
   return ticketPayloadSchema.parse(payload);
 }
@@ -189,6 +198,7 @@ export function assembleVoucherTicketPayload(input: {
   totalVat: number;
   voucherTokens: string[];
   logoRaster?: LogoRaster | null;
+  logoDataUrl?: string | null;
 }): TicketPayload {
   const masked = input.voucherTokens.map((t) => {
     if (t.length <= 8) return "****";
@@ -214,6 +224,7 @@ export function assembleVoucherTicketPayload(input: {
     totalTtc: input.totalTtc,
     payments: [{ method: "CASH", amount: input.totalTtc }],
     logoRaster: input.logoRaster ?? null,
+    logoDataUrl: input.logoDataUrl ?? null,
   });
 }
 

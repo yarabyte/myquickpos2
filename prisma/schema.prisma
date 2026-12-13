@@ -31,62 +31,62 @@ enum DeviceKind {
 
 /// Singleton restaurant settings (id always "default").
 model Settings {
-  id                   String    @id @default("default")
-  name                 String    @default("MyQuickPOS")
-  logoUrl              String?
-  logoMonoUrl          String?
-  primary              String    @default("#18181b")
-  secondary            String    @default("#f4f4f5")
-  accent               String    @default("#2563eb")
-  legalName            String?
-  niu                  String?
-  rccm                 String?
-  address              String?
-  phone                String?
-  taxRegime            String?
-  vatRateBps           Int       @default(1925)
-  receiptFooter        String?
-  invoicePrefix        String    @default("FAC")
-  customerNumberPrefix String    @default("MQ")
-  idleLockSeconds      Int       @default(300)
+  id                         String    @id @default("default")
+  name                       String    @default("MyQuickPOS")
+  logoUrl                    String?
+  logoMonoUrl                String?
+  primary                    String    @default("#18181b")
+  secondary                  String    @default("#f4f4f5")
+  accent                     String    @default("#2563eb")
+  legalName                  String?
+  niu                        String?
+  rccm                       String?
+  address                    String?
+  phone                      String?
+  taxRegime                  String?
+  vatRateBps                 Int       @default(1925)
+  receiptFooter              String?
+  invoicePrefix              String    @default("FAC")
+  customerNumberPrefix       String    @default("MQ")
+  idleLockSeconds            Int       @default(300)
   /// Local hour (Africa/Douala) for birthday WhatsApp job.
-  birthdayHour         Int       @default(9)
-  prepaidVoucherValidityDays Int @default(90)
+  birthdayHour               Int       @default(9)
+  prepaidVoucherValidityDays Int       @default(90)
   /// Reminder day offsets after due date, JSON number[] e.g. [0,7,15]
-  invoiceReminderOffsets Json @default("[0,7,15]")
-  installCompletedAt   DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  invoiceReminderOffsets     Json      @default("[0,7,15]")
+  installCompletedAt         DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 }
 
 model User {
-  id             String         @id @default(cuid())
+  id                  String           @id @default(cuid())
   /// App-facing E.164 phone (source of truth for staff CRM / OTP métier).
-  phone          String         @unique
+  phone               String           @unique
   /// Better Auth phone-number plugin fields (kept in sync with `phone`).
-  phoneNumber         String?  @unique
-  phoneNumberVerified Boolean  @default(false)
-  firstName      String
-  lastName       String
-  role           Role
-  pinHash        String?
-  isActive       Boolean        @default(true)
-  failedPinCount Int            @default(0)
-  lockedUntil    DateTime?
+  phoneNumber         String?          @unique
+  phoneNumberVerified Boolean          @default(false)
+  firstName           String
+  lastName            String
+  role                Role
+  pinHash             String?
+  isActive            Boolean          @default(true)
+  failedPinCount      Int              @default(0)
+  lockedUntil         DateTime?
   /// Better Auth optional fields
-  name           String?
-  email          String?        @unique
-  emailVerified  Boolean        @default(false)
-  image          String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  deletedAt      DateTime?
-  sessions       Session[]
-  accounts       Account[]
-  recoveryCodes  RecoveryCode[]
-  elevations     ElevationToken[] @relation("ElevationManager")
-  devices        DeviceUser[]
-  customer       Customer?
+  name                String?
+  email               String?          @unique
+  emailVerified       Boolean          @default(false)
+  image               String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  deletedAt           DateTime?
+  sessions            Session[]
+  accounts            Account[]
+  recoveryCodes       RecoveryCode[]
+  elevations          ElevationToken[] @relation("ElevationManager")
+  devices             DeviceUser[]
+  customer            Customer?
 
   @@index([role, isActive])
 }
@@ -121,34 +121,48 @@ enum CustomerSource {
 }
 
 model Customer {
-  id             String         @id @default(cuid())
-  userId         String?        @unique
-  phone          String         @unique
-  firstName      String?
-  lastName       String?
-  birthDay       Int?
-  birthMonth     Int?
-  customerNumber String?        @unique
-  source         CustomerSource @default(SELF_SIGNUP)
-  tags           String[]       @default([])
+  id                 String                    @id @default(cuid())
+  userId             String?                   @unique
+  phone              String                    @unique
+  firstName          String?
+  lastName           String?
+  birthDay           Int?
+  birthMonth         Int?
+  customerNumber     String?                   @unique
+  source             CustomerSource            @default(SELF_SIGNUP)
+  tags               String[]                  @default([])
   /// Legacy quick flags — source of truth is Consent rows.
   marketingConsentAt DateTime?
   loyaltyConsentAt   DateTime?
-  anonymizedAt   DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  deletedAt      DateTime?
-  user           User?          @relation(fields: [userId], references: [id])
-  consents       Consent[]
-  loyaltyLedger  LoyaltyLedger[]
-  vouchersOwned  Voucher[]      @relation("VoucherOwner")
-  transfersFrom  VoucherTransfer[] @relation("TransferFrom")
-  birthdaysSent  BirthdaySend[]
-  orders         Order[]
+  anonymizedAt       DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  deletedAt          DateTime?
+  user               User?                     @relation(fields: [userId], references: [id])
+  consents           Consent[]
+  loyaltyLedger      LoyaltyLedger[]
+  vouchersOwned      Voucher[]                 @relation("VoucherOwner")
+  transfersFrom      VoucherTransfer[]         @relation("TransferFrom")
+  birthdaysSent      BirthdaySend[]
+  orders             Order[]
+  activationTokens   CustomerActivationToken[]
 
   @@index([lastName, firstName])
   @@index([createdAt])
   @@index([birthMonth, birthDay])
+}
+
+/// Lien WhatsApp d’activation client (jeton opaque, hashé, usage unique).
+model CustomerActivationToken {
+  id         String    @id @default(cuid())
+  customerId String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
 }
 
 model Consent {
@@ -174,25 +188,25 @@ model MessageTemplate {
 }
 
 model OutboundMessage {
-  id            String                @id @default(cuid())
-  to            String
-  templateKey   String?
-  body          String
+  id                       String                @id @default(cuid())
+  to                       String
+  templateKey              String?
+  body                     String
   /// Public image URL for Wasender image messages (e.g. gift QR).
-  imageUrl      String?
-  variables     Json?
-  priority      Int                   @default(1)
-  status        OutboundMessageStatus @default(QUEUED)
-  attempts      Int                   @default(0)
-  nextAttemptAt DateTime              @default(now())
-  providerId    String?
-  error         String?
-  requiresMarketingConsent Boolean    @default(false)
-  campaignId    String?
-  campaign      Campaign?             @relation(fields: [campaignId], references: [id])
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
-  sentAt        DateTime?
+  imageUrl                 String?
+  variables                Json?
+  priority                 Int                   @default(1)
+  status                   OutboundMessageStatus @default(QUEUED)
+  attempts                 Int                   @default(0)
+  nextAttemptAt            DateTime              @default(now())
+  providerId               String?
+  error                    String?
+  requiresMarketingConsent Boolean               @default(false)
+  campaignId               String?
+  campaign                 Campaign?             @relation(fields: [campaignId], references: [id])
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+  sentAt                   DateTime?
 
   @@index([status, priority, nextAttemptAt])
   @@index([to, createdAt])
@@ -210,72 +224,72 @@ enum CampaignStatus {
 }
 
 model Campaign {
-  id              String         @id @default(cuid())
-  name            String
-  body            String
-  imageUrl        String?
-  status          CampaignStatus @default(DRAFT)
+  id             String            @id @default(cuid())
+  name           String
+  body           String
+  imageUrl       String?
+  status         CampaignStatus    @default(DRAFT)
   /// JSON SegmentFilter: tags?, inactiveDays?, birthdayMonth?
-  segment         Json           @default("{}")
-  recipientCount  Int            @default(0)
-  scheduledFor    DateTime?
-  startedAt       DateTime?
-  completedAt     DateTime?
-  createdById     String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  messages        OutboundMessage[]
+  segment        Json              @default("{}")
+  recipientCount Int               @default(0)
+  scheduledFor   DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  messages       OutboundMessage[]
 
   @@index([status, scheduledFor])
   @@index([createdAt])
 }
 
 model InboundEvent {
-  id              String   @id @default(cuid())
-  providerEventId String   @unique
+  id              String    @id @default(cuid())
+  providerEventId String    @unique
   type            String
   payload         Json
   processedAt     DateTime?
-  createdAt       DateTime @default(now())
+  createdAt       DateTime  @default(now())
 
   @@index([type, createdAt])
 }
 
 /// Singleton WhatsApp send queue / token-bucket state (id always "default").
 model WhatsAppQueueState {
-  id              String    @id @default("default")
-  tokens          Float     @default(20)
-  capacity        Int       @default(20)
-  ratePerMinute   Int       @default(20)
-  lastRefillAt    DateTime  @default(now())
-  sentToday       Int       @default(0)
-  dailyCap        Int       @default(2000)
-  dayKey          String    @default("")
-  paused          Boolean   @default(false)
-  pausedReason    String?
-  pausedAt        DateTime?
-  sessionConnected Boolean  @default(true)
-  campaignStartHour Int     @default(8)
-  campaignEndHour   Int     @default(20)
-  alertSentAt     DateTime?
-  updatedAt       DateTime  @updatedAt
+  id                String    @id @default("default")
+  tokens            Float     @default(20)
+  capacity          Int       @default(20)
+  ratePerMinute     Int       @default(20)
+  lastRefillAt      DateTime  @default(now())
+  sentToday         Int       @default(0)
+  dailyCap          Int       @default(2000)
+  dayKey            String    @default("")
+  paused            Boolean   @default(false)
+  pausedReason      String?
+  pausedAt          DateTime?
+  sessionConnected  Boolean   @default(true)
+  campaignStartHour Int       @default(8)
+  campaignEndHour   Int       @default(20)
+  alertSentAt       DateTime?
+  updatedAt         DateTime  @updatedAt
 }
 
 /// Singleton Wasender WhatsApp session for this restaurant instance.
 model WasenderSession {
-  id                 String   @id @default("default")
-  providerSessionId  Int
-  name               String
-  phone              String
+  id                String    @id @default("default")
+  providerSessionId Int
+  name              String
+  phone             String
   /// AES-GCM sealed session API key (never plaintext).
-  apiKeyEnc          String
+  apiKeyEnc         String
   /// AES-GCM sealed webhook secret (never plaintext).
-  webhookSecretEnc   String
+  webhookSecretEnc  String
   /// NEED_SCAN | connected | disconnected | logged_out | …
-  status             String   @default("NEED_SCAN")
-  lastQrAt           DateTime?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  status            String    @default("NEED_SCAN")
+  lastQrAt          DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 }
 
 model CustomerNumberSequence {
@@ -299,19 +313,19 @@ model OtpChallenge {
 }
 
 model Device {
-  id                            String       @id @default(cuid())
-  name                          String
-  kind                          DeviceKind
-  tokenHash                     String       @unique
-  stationCode                   String       @default("POS")
-  isActive                      Boolean      @default(true)
-  lastSeenAt                    DateTime?
-  ephemeralManagerPinHash       String?
-  ephemeralManagerPinExpiresAt  DateTime?
-  createdAt                     DateTime     @default(now())
-  updatedAt                     DateTime     @updatedAt
-  users                         DeviceUser[]
-  pairings                      DevicePairing[]
+  id                           String          @id @default(cuid())
+  name                         String
+  kind                         DeviceKind
+  tokenHash                    String          @unique
+  stationCode                  String          @default("POS")
+  isActive                     Boolean         @default(true)
+  lastSeenAt                   DateTime?
+  ephemeralManagerPinHash      String?
+  ephemeralManagerPinExpiresAt DateTime?
+  createdAt                    DateTime        @default(now())
+  updatedAt                    DateTime        @updatedAt
+  users                        DeviceUser[]
+  pairings                     DevicePairing[]
 }
 
 model DeviceUser {
@@ -437,7 +451,6 @@ model SyncOperation {
   @@index([status, createdAt])
 }
 
-
 enum ProductKind {
   STANDARD
   BUFFET
@@ -504,37 +517,37 @@ model Category {
 }
 
 model Product {
-  id           String           @id @default(cuid())
-  categoryId   String
-  category     Category         @relation(fields: [categoryId], references: [id])
-  name         String
-  priceTtc     Int
-  vatRateBp    Int              @default(1925)
-  kind         ProductKind      @default(STANDARD)
-  outlet       ProductOutlet    @default(BOTH)
-  isAvailable  Boolean          @default(true)
-  sortOrder    Int              @default(0)
-  deletedAt    DateTime?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  options      ProductOption[]
-  orderLines   OrderLine[]
-  vouchers     Voucher[]
+  id          String          @id @default(cuid())
+  categoryId  String
+  category    Category        @relation(fields: [categoryId], references: [id])
+  name        String
+  priceTtc    Int
+  vatRateBp   Int             @default(1925)
+  kind        ProductKind     @default(STANDARD)
+  outlet      ProductOutlet   @default(BOTH)
+  isAvailable Boolean         @default(true)
+  sortOrder   Int             @default(0)
+  deletedAt   DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  options     ProductOption[]
+  orderLines  OrderLine[]
+  vouchers    Voucher[]
 
   @@index([categoryId, sortOrder])
   @@index([isAvailable, deletedAt])
 }
 
 model ProductOption {
-  id           String    @id @default(cuid())
-  productId    String
-  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name         String
-  priceDeltaTtc Int      @default(0)
-  sortOrder    Int       @default(0)
-  deletedAt    DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String
+  priceDeltaTtc Int       @default(0)
+  sortOrder     Int       @default(0)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([productId, sortOrder])
 }
@@ -566,36 +579,36 @@ model Table {
 }
 
 model Order {
-  id             String      @id
-  tableId        String?
-  table          Table?      @relation(fields: [tableId], references: [id])
-  outlet         OrderOutlet
-  covers         Int         @default(1)
-  waiterId       String
-  customerId     String?
-  customer       Customer?   @relation(fields: [customerId], references: [id])
-  companyId      String?
-  company        Company?    @relation(fields: [companyId], references: [id])
-  reservationId  String?     @unique
-  reservation    Reservation? @relation(fields: [reservationId], references: [id])
-  barAccountName String?
+  id               String       @id
+  tableId          String?
+  table            Table?       @relation(fields: [tableId], references: [id])
+  outlet           OrderOutlet
+  covers           Int          @default(1)
+  waiterId         String
+  customerId       String?
+  customer         Customer?    @relation(fields: [customerId], references: [id])
+  companyId        String?
+  company          Company?     @relation(fields: [companyId], references: [id])
+  reservationId    String?      @unique
+  reservation      Reservation? @relation(fields: [reservationId], references: [id])
+  barAccountName   String?
   /// Independent party on a shared table, e.g. "Groupe 1".
-  partyLabel     String?
+  partyLabel       String?
   /// Set when this party requested the bill (table BILL_REQUESTED only if all parties did).
-  billRequestedAt DateTime?
+  billRequestedAt  DateTime?
   /// When true, order is charged to company account (not cash-settled at POS).
-  onCompanyAccount Boolean   @default(false)
+  onCompanyAccount Boolean      @default(false)
   /// Set when included in a GROUPED invoice.
   groupedInvoiceId String?
-  groupedInvoice   Invoice?  @relation("GroupedOrders", fields: [groupedInvoiceId], references: [id])
-  status         OrderStatus @default(OPEN)
-  version        Int         @default(1)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
-  lines          OrderLine[]
-  discounts      Discount[]
-  ticket         Ticket?
-  payments       Payment[]
+  groupedInvoice   Invoice?     @relation("GroupedOrders", fields: [groupedInvoiceId], references: [id])
+  status           OrderStatus  @default(OPEN)
+  version          Int          @default(1)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  lines            OrderLine[]
+  discounts        Discount[]
+  ticket           Ticket?
+  payments         Payment[]
 
   @@index([status, updatedAt])
   @@index([tableId, status])
@@ -753,22 +766,22 @@ enum VoucherStatus {
 }
 
 model Voucher {
-  id                String        @id @default(cuid())
-  codeHash          String        @unique
-  publicToken       String        @unique
+  id                String            @id @default(cuid())
+  codeHash          String            @unique
+  publicToken       String            @unique
   kind              VoucherKind
   productId         String
-  product           Product       @relation(fields: [productId], references: [id])
-  status            VoucherStatus @default(PENDING_PAYMENT)
+  product           Product           @relation(fields: [productId], references: [id])
+  status            VoucherStatus     @default(PENDING_PAYMENT)
   ownerCustomerId   String?
-  owner             Customer?     @relation("VoucherOwner", fields: [ownerCustomerId], references: [id])
+  owner             Customer?         @relation("VoucherOwner", fields: [ownerCustomerId], references: [id])
   purchasedTicketId String?
   expiresAt         DateTime?
   redeemedTicketId  String?
-  transferredOnce   Boolean       @default(false)
-  priceTtcSnapshot  Int           @default(0)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  transferredOnce   Boolean           @default(false)
+  priceTtcSnapshot  Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
   transfers         VoucherTransfer[]
   payments          Payment[]
 
@@ -909,22 +922,22 @@ model CompanyContact {
 }
 
 model Quote {
-  id          String      @id @default(cuid())
+  id          String       @id @default(cuid())
   companyId   String
-  company     Company     @relation(fields: [companyId], references: [id])
-  status      QuoteStatus @default(DRAFT)
+  company     Company      @relation(fields: [companyId], references: [id])
+  status      QuoteStatus  @default(DRAFT)
   validUntil  DateTime
-  version     Int         @default(1)
+  version     Int          @default(1)
   notes       String?
-  totalHt     Int         @default(0)
-  totalVat    Int         @default(0)
-  totalTtc    Int         @default(0)
-  vatRateBps  Int         @default(1925)
+  totalHt     Int          @default(0)
+  totalVat    Int          @default(0)
+  totalTtc    Int          @default(0)
+  vatRateBps  Int          @default(1925)
   createdById String?
   sentAt      DateTime?
   acceptedAt  DateTime?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
   lines       QuoteLine[]
   reservation Reservation?
 
@@ -947,53 +960,53 @@ model QuoteLine {
 }
 
 model Reservation {
-  id          String            @id @default(cuid())
-  companyId   String
-  company     Company           @relation(fields: [companyId], references: [id])
-  quoteId     String?           @unique
-  quote       Quote?            @relation(fields: [quoteId], references: [id])
-  date        DateTime          @db.Date
-  slot        String
-  covers      Int
-  zoneId      String?
-  tableIds    Json?
-  status      ReservationStatus @default(TENTATIVE)
-  notes       String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  order       Order?
+  id        String            @id @default(cuid())
+  companyId String
+  company   Company           @relation(fields: [companyId], references: [id])
+  quoteId   String?           @unique
+  quote     Quote?            @relation(fields: [quoteId], references: [id])
+  date      DateTime          @db.Date
+  slot      String
+  covers    Int
+  zoneId    String?
+  tableIds  Json?
+  status    ReservationStatus @default(TENTATIVE)
+  notes     String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  order     Order?
 
   @@index([date, status])
   @@index([companyId, date])
 }
 
 model Invoice {
-  id              String            @id @default(cuid())
-  number          String            @unique
-  companyId       String
-  company         Company           @relation(fields: [companyId], references: [id])
-  type            InvoiceType
-  quoteId         String?
+  id                String           @id @default(cuid())
+  number            String           @unique
+  companyId         String
+  company           Company          @relation(fields: [companyId], references: [id])
+  type              InvoiceType
+  quoteId           String?
   /// For FINAL: related DEPOSIT invoice ids (JSON string[])
   relatedInvoiceIds Json?
   /// For CREDIT_NOTE: the cancelled / credited invoice
-  creditsInvoiceId String?
-  creditsInvoice   Invoice?         @relation("CreditNotes", fields: [creditsInvoiceId], references: [id])
-  creditNotes     Invoice[]         @relation("CreditNotes")
-  issueDate       DateTime          @default(now())
-  dueDate         DateTime
-  totalHt         Int
-  totalVat        Int
-  totalTtc        Int
-  vatBreakdown    Json?
-  status          InvoiceStatus     @default(ISSUED)
-  notes           String?
-  createdById     String?
-  createdAt       DateTime          @default(now())
-  lines           InvoiceLine[]
-  payments        InvoicePayment[]
-  reminders       Reminder[]
-  groupedOrders   Order[]           @relation("GroupedOrders")
+  creditsInvoiceId  String?
+  creditsInvoice    Invoice?         @relation("CreditNotes", fields: [creditsInvoiceId], references: [id])
+  creditNotes       Invoice[]        @relation("CreditNotes")
+  issueDate         DateTime         @default(now())
+  dueDate           DateTime
+  totalHt           Int
+  totalVat          Int
+  totalTtc          Int
+  vatBreakdown      Json?
+  status            InvoiceStatus    @default(ISSUED)
+  notes             String?
+  createdById       String?
+  createdAt         DateTime         @default(now())
+  lines             InvoiceLine[]
+  payments          InvoicePayment[]
+  reminders         Reminder[]
+  groupedOrders     Order[]          @relation("GroupedOrders")
 
   @@index([companyId, status])
   @@index([status, dueDate])
@@ -1015,17 +1028,17 @@ model InvoiceLine {
 }
 
 model InvoicePayment {
-  id             String   @id @default(cuid())
+  id             String        @id @default(cuid())
   invoiceId      String
-  invoice        Invoice  @relation(fields: [invoiceId], references: [id])
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id])
   amount         Int
   method         PaymentMethod
   reference      String?
-  paidAt         DateTime @default(now())
-  receiptNumber  String   @unique
-  idempotencyKey String   @unique
+  paidAt         DateTime      @default(now())
+  receiptNumber  String        @unique
+  idempotencyKey String        @unique
   collectedById  String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime      @default(now())
 
   @@index([invoiceId])
 }

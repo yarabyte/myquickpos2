@@ -1,12 +1,18 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { z } from "zod";
+import {
+  getUploadsDir,
+  isSafeUploadFilename,
+} from "@/server/services/upload-files";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const sizeParam = z.enum(["192", "512", "512-maskable"]);
+const sizeParam = z.enum(["180", "192", "512", "512-maskable"]);
 
 function parseHex(color: string): { r: number; g: number; b: number } {
   const hex = color.replace("#", "");
@@ -35,7 +41,8 @@ export async function GET(
   }
 
   const maskable = parsed.data === "512-maskable";
-  const px = parsed.data.startsWith("192") ? 192 : 512;
+  const px =
+    parsed.data === "180" ? 180 : parsed.data.startsWith("192") ? 192 : 512;
 
   let primary = "#18181b";
   let logoUrl: string | null = null;
@@ -61,11 +68,11 @@ export async function GET(
     },
   });
 
-  if (logoUrl && (logoUrl.startsWith("/") || logoUrl.startsWith("http"))) {
+  if (logoUrl?.startsWith("/uploads/")) {
     try {
-      const logoRes = await fetch(logoUrl);
-      if (logoRes.ok) {
-        const buf = Buffer.from(await logoRes.arrayBuffer());
+      const filename = path.basename(logoUrl);
+      if (isSafeUploadFilename(filename)) {
+        const buf = await readFile(path.join(getUploadsDir(), filename));
         const inset = maskable ? Math.round(px * 0.2) : Math.round(px * 0.12);
         const logoSize = px - inset * 2;
         const resized = await sharp(buf)
