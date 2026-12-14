@@ -1063,14 +1063,7 @@ export function SalleShell({
             </Button>
           </div>
         </header>
-        <div>
-          <h2 className="text-lg font-medium">{fr.salle.floorPlan}</h2>
-          <p className="text-muted-foreground text-sm">{fr.salle.pickTable}</p>
-          <p className="text-muted-foreground mt-1 text-xs">
-            {fr.salle.orderInProgress} · {fr.salle.invoiceAtCashier} ·{" "}
-            {fr.salle.billRequested}
-          </p>
-        </div>
+        <h2 className="text-lg font-medium">{fr.salle.floorPlan}</h2>
         <div className="min-h-0 flex-1 overflow-auto">
           <TableGrid tables={gridTables} onSelect={selectTable} />
         </div>
