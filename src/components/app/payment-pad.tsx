@@ -67,15 +67,21 @@ export function PaymentPad({
   onCollect,
   className,
 }: PaymentPadProps) {
-  const [activeMethodRaw, setActiveMethod] =
+  const [activeMethodRaw, setActiveMethodRaw] =
     useState<PaymentMethodCode>("CASH");
+  const [cashTendered, setCashTendered] = useState<Money>(amountDue);
+  const [reference, setReference] = useState("");
+  const [referenceAttempted, setReferenceAttempted] = useState(false);
+  const [payments, setPayments] = useState<PaymentDraft[]>([]);
+
+  const setActiveMethod = useCallback((code: PaymentMethodCode) => {
+    setActiveMethodRaw(code);
+    setReferenceAttempted(false);
+  }, []);
   const activeMethod: PaymentMethodCode =
     !allowCompanyAccount && activeMethodRaw === "COMPANY_ACCOUNT"
       ? "CASH"
       : activeMethodRaw;
-  const [cashTendered, setCashTendered] = useState<Money>(amountDue);
-  const [reference, setReference] = useState("");
-  const [payments, setPayments] = useState<PaymentDraft[]>([]);
 
   const remaining = useMemo(() => {
     const paid = sumMoney(payments.map((p) => p.amount));
@@ -114,10 +120,12 @@ export function PaymentPad({
   const activeMeta = METHODS.find((m) => m.code === activeMethod);
   const referenceMissing =
     Boolean(activeMeta?.needsReference) && reference.trim().length === 0;
+  const showReferenceError = referenceAttempted && referenceMissing;
 
   const collect = useCallback(() => {
     const methodMeta = METHODS.find((m) => m.code === activeMethod);
     if (methodMeta?.needsReference && !reference.trim()) {
+      setReferenceAttempted(true);
       toast.error(fr.caisse.referenceRequired);
       return;
     }
@@ -147,7 +155,7 @@ export function PaymentPad({
     if (batch.length === 0) return;
     onCollect(batch);
     setPayments([]);
-    setReference("");
+    setReferenceAttempted(false);
     setCashTendered(amountDue);
   }, [
     payments,
@@ -157,6 +165,7 @@ export function PaymentPad({
     reference,
     onCollect,
     amountDue,
+    setReferenceAttempted,
   ]);
 
   useEffect(() => {
@@ -191,7 +200,7 @@ export function PaymentPad({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [allowCompanyAccount, collect, disabled]);
+  }, [allowCompanyAccount, collect, disabled, setActiveMethod]);
 
   const visibleMethods = METHODS.filter(
     (m) => m.code !== "COMPANY_ACCOUNT" || allowCompanyAccount,
@@ -303,13 +312,13 @@ export function PaymentPad({
             }}
             autoComplete="off"
             placeholder={fr.caisse.referencePlaceholder}
-            aria-invalid={referenceMissing}
+            aria-invalid={showReferenceError}
             className={cn(
-              referenceMissing &&
+              showReferenceError &&
                 "border-destructive focus-visible:ring-destructive",
             )}
           />
-          {referenceMissing ? (
+          {showReferenceError ? (
             <p className="text-destructive text-xs" role="alert">
               {fr.caisse.referenceRequired}
             </p>
@@ -352,9 +361,7 @@ export function PaymentPad({
         type="button"
         size="lg"
         className="h-14 text-lg font-semibold"
-        disabled={
-          disabled || remaining <= 0 || referenceMissing || cashInsufficient
-        }
+        disabled={disabled || remaining <= 0 || cashInsufficient}
         onClick={collect}
       >
         {fr.caisse.collect}

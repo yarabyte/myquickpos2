@@ -1470,115 +1470,96 @@ export function CaisseShell({
 
   if (!order) {
     return (
-      <main className="bg-muted/20 flex h-dvh flex-col gap-3 p-3 pb-[env(safe-area-inset-bottom)] sm:p-4">
-        <header className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">
-                {fr.caisse.title}
-              </h1>
-              <span className="bg-primary/10 text-primary rounded-full px-2.5 py-0.5 text-xs font-medium">
-                {fr.caisse.sessionOpen}
+      <main className="bg-muted/20 flex h-dvh flex-col gap-2 p-2 pb-[env(safe-area-inset-bottom)] sm:p-3">
+        <header className="border-border bg-card flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3 py-2 shadow-sm">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="text-lg font-semibold tracking-tight">
+              {fr.caisse.title}
+            </h1>
+            <OfflineRuntime pathLabel={fr.caisse.title} showInstall={false} />
+          </div>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+            <p>
+              <span className="text-muted-foreground">
+                {fr.caisse.totalCollected}
+              </span>{" "}
+              <span className="font-semibold tabular-nums">
+                {formatMoney(session.totalCollected)}
               </span>
-            </div>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              {fr.caisse.openingFloat}{" "}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatMoney(session.openingFloat)}
+            </p>
+            <p>
+              <span className="text-muted-foreground">
+                {fr.caisse.cashBalance}
+              </span>{" "}
+              <span className="font-semibold tabular-nums">
+                {formatMoney(session.cashBalance)}
               </span>
-              {toCollectCount > 0 ? (
-                <>
-                  <span className="text-muted-foreground mx-2">·</span>
-                  <span className="tabular-nums">
-                    {toCollectCount} {fr.caisse.tabQueue.toLowerCase()}
-                  </span>
-                </>
-              ) : null}
             </p>
           </div>
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="text-right">
-              <p className="text-muted-foreground text-[11px] uppercase tracking-wide">
-                {fr.caisse.totalCollected}
-              </p>
-              <p className="text-base font-semibold tabular-nums">
-                {formatMoney(session.totalCollected)}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-muted-foreground text-[11px] uppercase tracking-wide">
-                {fr.caisse.cashBalance}
-              </p>
-              <p className="text-base font-semibold tabular-nums">
-                {formatMoney(session.cashBalance)}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <OfflineRuntime pathLabel={fr.caisse.title} />
-              <button
-                type="button"
-                className={cn(
-                  "rounded-md px-2 py-1 text-xs tabular-nums",
-                  printStatus === "ok" && "bg-emerald-500/15 text-emerald-700",
-                  printStatus === "down" && "bg-muted text-muted-foreground",
-                  printStatus === "unknown" && "bg-muted text-muted-foreground",
-                )}
-                title={
-                  printStatus === "ok"
-                    ? fr.caisse.printAgentOk
-                    : printStatus === "down"
-                      ? fr.caisse.printBrowserReady
-                      : fr.caisse.printAgentUnknown
-                }
-                onClick={() => setPrintTokenOpen(true)}
-              >
-                {printStatus === "ok"
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={cn(
+                "h-9 rounded-md px-2 text-xs tabular-nums",
+                printStatus === "ok" && "bg-emerald-500/15 text-emerald-700",
+                printStatus === "down" && "bg-muted text-muted-foreground",
+                printStatus === "unknown" && "bg-muted text-muted-foreground",
+              )}
+              title={
+                printStatus === "ok"
                   ? fr.caisse.printAgentOk
                   : printStatus === "down"
                     ? fr.caisse.printBrowserReady
-                    : fr.caisse.printAgentUnknown}
-              </button>
-              {lastTicketId ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={pending}
-                  onClick={reprintLastTicket}
-                >
-                  {fr.caisse.reprint}
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-11 gap-2"
-                disabled={pending}
-                onClick={() => {
-                  setSellVouchersOpen(true);
-                }}
-              >
-                <Ticket className="size-4" />
-                {fr.caisse.voucherSell}
-              </Button>
-              <Button
-                type="button"
-                className="h-11 gap-2"
-                disabled={pending}
-                onClick={createCounterSale}
-              >
-                <Store className="size-4" />
-                {fr.caisse.counter}
-              </Button>
+                    : fr.caisse.printAgentUnknown
+              }
+              onClick={() => setPrintTokenOpen(true)}
+            >
+              {printStatus === "ok"
+                ? fr.caisse.printAgentOk
+                : printStatus === "down"
+                  ? fr.caisse.printBrowserReady
+                  : fr.caisse.printAgentUnknown}
+            </button>
+            {lastTicketId ? (
               <Button
                 type="button"
                 variant="outline"
-                className="h-11"
-                onClick={() => setCloseOpen(true)}
+                className="h-9"
+                disabled={pending}
+                onClick={reprintLastTicket}
               >
-                {fr.caisse.closeSession}
+                {fr.caisse.reprint}
               </Button>
-            </div>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-9 gap-2"
+              disabled={pending}
+              onClick={() => {
+                setSellVouchersOpen(true);
+              }}
+            >
+              <Ticket className="size-4" />
+              {fr.caisse.voucherSell}
+            </Button>
+            <Button
+              type="button"
+              className="h-9 gap-2"
+              disabled={pending}
+              onClick={createCounterSale}
+            >
+              <Store className="size-4" />
+              {fr.caisse.counter}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9"
+              onClick={() => setCloseOpen(true)}
+            >
+              {fr.caisse.closeSession}
+            </Button>
           </div>
         </header>
 
@@ -1592,7 +1573,7 @@ export function CaisseShell({
             role="tab"
             aria-selected={floorTab === "queue"}
             className={cn(
-              "relative h-12 rounded-lg text-sm font-semibold transition-colors",
+              "relative h-10 rounded-lg text-sm font-semibold transition-colors",
               floorTab === "queue"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -1618,7 +1599,7 @@ export function CaisseShell({
             role="tab"
             aria-selected={floorTab === "floor"}
             className={cn(
-              "h-12 rounded-lg text-sm font-semibold transition-colors",
+              "h-10 rounded-lg text-sm font-semibold transition-colors",
               floorTab === "floor"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -1630,7 +1611,7 @@ export function CaisseShell({
         </div>
 
         {floorTab === "queue" ? (
-          <section className="border-border bg-card flex min-h-0 flex-1 flex-col rounded-2xl border shadow-sm">
+          <section className="border-border bg-card flex min-h-0 flex-1 flex-col rounded-xl border shadow-sm">
             <ScrollArea className="min-h-0 flex-1">
               {toCollectCount === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-4 px-6 py-20 text-center">
@@ -1777,14 +1758,9 @@ export function CaisseShell({
             </ScrollArea>
           </section>
         ) : (
-          <section className="border-border bg-card flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border p-3 shadow-sm">
-            <div className="flex flex-wrap items-end justify-between gap-2 px-1">
-              <div>
-                <h2 className="text-lg font-medium">{fr.salle.floorPlan}</h2>
-                <p className="text-muted-foreground text-sm">
-                  {fr.caisse.selectOrCreate}
-                </p>
-              </div>
+          <section className="border-border bg-card flex min-h-0 flex-1 flex-col gap-2 rounded-xl border p-2 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <h2 className="text-base font-medium">{fr.salle.floorPlan}</h2>
               <div className="text-muted-foreground flex flex-wrap gap-3 text-xs">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="bg-muted size-2.5 rounded-full border" />
