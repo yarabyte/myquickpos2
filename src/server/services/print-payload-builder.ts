@@ -70,8 +70,8 @@ export async function buildTicketPrintPayload(
 
   const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
   const [logoRaster, logoDataUrl] = await Promise.all([
-    loadLogoRaster(logoMonoUrl),
-    loadLogoDataUrl(logoUrl),
+    loadLogoRaster(logoMonoUrl, { db }),
+    loadLogoDataUrl(logoUrl, { db }),
   ]);
 
   return assembleTicketPayload({
@@ -115,8 +115,8 @@ export async function buildVoucherPrintPayload(
 ): Promise<TicketPayload> {
   const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
   const [logoRaster, logoDataUrl] = await Promise.all([
-    loadLogoRaster(logoMonoUrl),
-    loadLogoDataUrl(logoUrl),
+    loadLogoRaster(logoMonoUrl, { db }),
+    loadLogoDataUrl(logoUrl, { db }),
   ]);
   return assembleVoucherTicketPayload({
     branding,

@@ -57,6 +57,8 @@ describe("logo upload", () => {
     );
     expect(color.byteLength).toBeGreaterThan(0);
     expect(mono.byteLength).toBeGreaterThan(0);
+    expect(saved.logoBytes.equals(color)).toBe(true);
+    expect(saved.logoMonoBytes.equals(mono)).toBe(true);
   });
 
   it("refuse un fichier trop gros ou d’un type interdit", async () => {

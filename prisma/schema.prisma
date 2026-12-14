@@ -35,6 +35,9 @@ model Settings {
   name                       String    @default("MyQuickPOS")
   logoUrl                    String?
   logoMonoUrl                String?
+  /// Copie persistante du logo : le disque Coolify est éphémère.
+  logoBytes                  Bytes?
+  logoMonoBytes              Bytes?
   primary                    String    @default("#18181b")
   secondary                  String    @default("#f4f4f5")
   accent                     String    @default("#2563eb")

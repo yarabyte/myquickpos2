@@ -1,13 +1,10 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
 import { z } from "zod";
-import {
-  getUploadsDir,
-  isSafeUploadFilename,
-} from "@/server/services/upload-files";
+import { readStoredLogo } from "@/server/services/logo-store";
+import { isSafeUploadFilename } from "@/server/services/upload-files";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -72,7 +69,10 @@ export async function GET(
     try {
       const filename = path.basename(logoUrl);
       if (isSafeUploadFilename(filename)) {
-        const buf = await readFile(path.join(getUploadsDir(), filename));
+        const buf = await readStoredLogo(filename);
+        if (!buf) {
+          throw new Error("LOGO_MISSING");
+        }
         const inset = maskable ? Math.round(px * 0.2) : Math.round(px * 0.12);
         const logoSize = px - inset * 2;
         const resized = await sharp(buf)

@@ -1,12 +1,19 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import type { LogoRaster } from "@/server/domain/print-payload";
+import { readStoredLogo } from "@/server/services/logo-store";
 import {
   detectLogoMime,
-  getUploadsDir,
   isSafeUploadFilename,
 } from "@/server/services/upload-files";
+
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
+type LogoReadOptions = {
+  uploadsDir?: string;
+  db?: DbClient;
+};
 
 const MAX_WIDTH = 384; // ~48mm at 203 dpi on 80mm paper
 const TICKET_LOGO_WIDTH = 280;
@@ -31,31 +38,21 @@ function packMonoBits(
   return { widthBytes, data };
 }
 
-function resolveUploadPath(
-  logoUrl: string | null | undefined,
-  uploadsDir?: string,
-): string | null {
+function logoFilename(logoUrl: string | null | undefined): string | null {
   if (!logoUrl?.startsWith("/uploads/")) {
     return null;
   }
   const filename = path.basename(logoUrl);
-  if (!isSafeUploadFilename(filename)) {
-    return null;
-  }
-  return path.join(uploadsDir ?? getUploadsDir(), filename);
+  return isSafeUploadFilename(filename) ? filename : null;
 }
 
 async function readUpload(
   logoUrl: string | null | undefined,
-  uploadsDir?: string,
+  options?: LogoReadOptions,
 ): Promise<Buffer | null> {
-  const filePath = resolveUploadPath(logoUrl, uploadsDir);
-  if (!filePath) return null;
-  try {
-    return await readFile(filePath);
-  } catch {
-    return null;
-  }
+  const filename = logoFilename(logoUrl);
+  if (!filename) return null;
+  return readStoredLogo(filename, options);
 }
 
 /**
@@ -64,9 +61,9 @@ async function readUpload(
  */
 export async function loadLogoRaster(
   logoMonoUrl: string | null | undefined,
-  options?: { uploadsDir?: string },
+  options?: LogoReadOptions,
 ): Promise<LogoRaster | null> {
-  const input = await readUpload(logoMonoUrl, options?.uploadsDir);
+  const input = await readUpload(logoMonoUrl, options);
   if (!input) return null;
   try {
     const { data, info } = await sharp(input)
@@ -91,9 +88,9 @@ export async function loadLogoRaster(
 /** Compact color logo as a data URL for browser-printed tickets. */
 export async function loadLogoDataUrl(
   logoUrl: string | null | undefined,
-  options?: { uploadsDir?: string },
+  options?: LogoReadOptions,
 ): Promise<string | null> {
-  const input = await readUpload(logoUrl, options?.uploadsDir);
+  const input = await readUpload(logoUrl, options);
   if (!input) return null;
   try {
     const webp = await sharp(input)

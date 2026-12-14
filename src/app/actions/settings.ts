@@ -10,6 +10,10 @@ import { buildActionContext } from "@/lib/session";
 import { meetsWcagAa, pickForeground } from "@/server/domain/branding";
 import { saveLogoUpload } from "@/server/services/logo-upload";
 
+function prismaBytes(buf: Buffer): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(buf);
+}
+
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const updateBrandingAction = createAction({
@@ -101,7 +105,12 @@ export const uploadLogoAction = createAction({
       throw new Error("BAD_REQUEST");
     }
 
-    let saved: { logoUrl: string; logoMonoUrl: string };
+    let saved: {
+      logoUrl: string;
+      logoMonoUrl: string;
+      logoBytes: Buffer;
+      logoMonoBytes: Buffer;
+    };
     try {
       saved = await saveLogoUpload(buffer);
     } catch (error) {
@@ -118,10 +127,14 @@ export const uploadLogoAction = createAction({
         id: "default",
         logoUrl: saved.logoUrl,
         logoMonoUrl: saved.logoMonoUrl,
+        logoBytes: prismaBytes(saved.logoBytes),
+        logoMonoBytes: prismaBytes(saved.logoMonoBytes),
       },
       update: {
         logoUrl: saved.logoUrl,
         logoMonoUrl: saved.logoMonoUrl,
+        logoBytes: prismaBytes(saved.logoBytes),
+        logoMonoBytes: prismaBytes(saved.logoMonoBytes),
       },
     });
     revalidatePath("/", "layout");

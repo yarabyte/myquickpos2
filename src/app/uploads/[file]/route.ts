@@ -1,13 +1,11 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request-origin";
+import { readStoredLogo } from "@/server/services/logo-store";
 import {
   detectLogoMime,
-  getUploadsDir,
   isSafeUploadFilename,
 } from "@/server/services/upload-files";
 
@@ -39,7 +37,10 @@ export async function GET(
     }
 
     const filename = parsed.data;
-    const buf = await readFile(path.join(getUploadsDir(), filename));
+    const buf = await readStoredLogo(filename);
+    if (!buf) {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    }
     const mime = detectLogoMime(buf);
     if (!mime || (mime !== "image/webp" && mime !== "image/svg+xml")) {
       return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });

@@ -16,7 +16,12 @@ export {
 export async function saveLogoUpload(
   input: Buffer | File,
   options?: { uploadsDir?: string },
-): Promise<{ logoUrl: string; logoMonoUrl: string }> {
+): Promise<{
+  logoUrl: string;
+  logoMonoUrl: string;
+  logoBytes: Buffer;
+  logoMonoBytes: Buffer;
+}> {
   const buffer = Buffer.isBuffer(input)
     ? input
     : Buffer.from(await input.arrayBuffer());
@@ -40,23 +45,31 @@ export async function saveLogoUpload(
       USE_PROFILES: { svg: true, svgFilters: true },
     });
     const filename = `logo-${hash}.svg`;
-    await writeFile(path.join(uploadsDir, filename), cleaned, "utf8");
+    const logoBytes = Buffer.from(cleaned, "utf8");
+    await writeFile(path.join(uploadsDir, filename), logoBytes);
     const url = `/uploads/${filename}`;
-    return { logoUrl: url, logoMonoUrl: url };
+    return {
+      logoUrl: url,
+      logoMonoUrl: url,
+      logoBytes,
+      logoMonoBytes: logoBytes,
+    };
   }
 
   const filename = `logo-${hash}.webp`;
   const monoName = `logo-${hash}-mono.webp`;
-  await sharp(buffer)
-    .webp({ quality: 90 })
-    .toFile(path.join(uploadsDir, filename));
-  await sharp(buffer)
+  const logoBytes = await sharp(buffer).webp({ quality: 90 }).toBuffer();
+  const logoMonoBytes = await sharp(buffer)
     .greyscale()
     .webp({ quality: 90 })
-    .toFile(path.join(uploadsDir, monoName));
+    .toBuffer();
+  await writeFile(path.join(uploadsDir, filename), logoBytes);
+  await writeFile(path.join(uploadsDir, monoName), logoMonoBytes);
 
   return {
     logoUrl: `/uploads/${filename}`,
     logoMonoUrl: `/uploads/${monoName}`,
+    logoBytes,
+    logoMonoBytes,
   };
 }

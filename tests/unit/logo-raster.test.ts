@@ -37,6 +37,32 @@ describe("logo raster / data URL", () => {
     expect(await loadLogoDataUrl("/etc/passwd")).toBeNull();
   });
 
+  it("lit le logo en base si le fichier disque a disparu", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "mq-data-db-"));
+    dirs.push(dir);
+    const filename = "logo-aabbccddeeff0011.webp";
+    const buf = await sharp({
+      create: { width: 40, height: 20, channels: 3, background: "#112233" },
+    })
+      .webp()
+      .toBuffer();
+
+    const dataUrl = await loadLogoDataUrl(`/uploads/${filename}`, {
+      uploadsDir: dir,
+      db: {
+        settings: {
+          findUnique: async () => ({
+            logoUrl: `/uploads/${filename}`,
+            logoMonoUrl: "/uploads/logo-aabbccddeeff0011-mono.webp",
+            logoBytes: buf,
+            logoMonoBytes: buf,
+          }),
+        },
+      } as never,
+    });
+    expect(dataUrl).toMatch(/^data:image\/webp;base64,/);
+  });
+
   it("produit une data URL pour l’impression navigateur", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "mq-data-"));
     dirs.push(dir);
