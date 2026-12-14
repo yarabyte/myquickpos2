@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearStatsCache, withStatsCache } from "@/server/services/stats-cache";
+import {
+  clearStatsCache,
+  invalidateStatsCache,
+  withStatsCache,
+} from "@/server/services/stats-cache";
 
 describe("stats-cache", () => {
   afterEach(() => {
@@ -15,6 +19,14 @@ describe("stats-cache", () => {
     expect(loader).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(61_000);
     await expect(withStatsCache("k", loader, 60_000)).resolves.toBe(42);
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("recalcule tout de suite après invalidation", async () => {
+    const loader = vi.fn().mockResolvedValue(7);
+    await expect(withStatsCache("live", loader, 60_000)).resolves.toBe(7);
+    invalidateStatsCache();
+    await expect(withStatsCache("live", loader, 60_000)).resolves.toBe(7);
     expect(loader).toHaveBeenCalledTimes(2);
   });
 });

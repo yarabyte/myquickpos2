@@ -115,6 +115,20 @@ export function DashboardAdmin() {
     reload();
   }, [reload]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      reload();
+    }, 20_000);
+    function onVisible() {
+      if (document.visibilityState === "visible") reload();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [reload]);
+
   const paymentChartData = useMemo(() => {
     if (!stats) return [];
     return stats.byPaymentMethod.map((row) => ({

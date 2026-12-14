@@ -23,6 +23,7 @@ import {
   tokenMatches,
 } from "@/server/domain/voucher-token";
 import { renderTemplate } from "@/server/domain/template-render";
+import { invalidateStatsCache } from "@/server/services/stats-cache";
 import { WhatsAppPriority } from "@/server/domain/whatsapp-priority";
 import type { WhatsAppSender } from "@/server/services/whatsapp";
 import { createVoucherPrintJob } from "@/server/services/print-jobs";
@@ -91,7 +92,7 @@ export async function sellPrepaidVouchers(
     return { ticketId: existingPay.ticketId, totalTtc, vouchers };
   }
 
-  return db.$transaction(async (tx) => {
+  const sold = await db.$transaction(async (tx) => {
     const session = await tx.cashSession.findUnique({
       where: { id: input.cashSessionId },
     });
@@ -188,6 +189,8 @@ export async function sellPrepaidVouchers(
 
     return { ticketId: ticket.id, totalTtc, vouchers, print };
   });
+  invalidateStatsCache();
+  return sold;
 }
 
 export async function reservePrepaidFromClient(
@@ -257,7 +260,7 @@ export async function activateReservedVoucherAtCash(
   const resolved = await resolveVoucherPublic(db, input.publicToken);
   if (!resolved) throw new Error("NOT_FOUND");
 
-  return db.$transaction(async (tx) => {
+  const activated = await db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Voucher" WHERE id = ${resolved.id} FOR UPDATE
     `;
@@ -359,6 +362,8 @@ export async function activateReservedVoucherAtCash(
     });
     return { ticketId: ticket.id, voucherId: voucher.id };
   });
+  invalidateStatsCache();
+  return activated;
 }
 
 /** Lock + redeem voucher; returns productId and face value for 0 XAF line. */

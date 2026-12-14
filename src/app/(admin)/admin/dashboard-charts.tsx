@@ -48,9 +48,10 @@ export function HourlyTrafficChart({ data }: { data: HourlyRow[] }) {
         <Line
           type="monotone"
           dataKey="tickets"
-          stroke="hsl(var(--primary))"
+          stroke="var(--primary)"
           strokeWidth={2}
-          dot={false}
+          dot={{ r: 3, fill: "var(--primary)", stroke: "var(--primary)" }}
+          activeDot={{ r: 5 }}
         />
       </LineChart>
     </ResponsiveContainer>

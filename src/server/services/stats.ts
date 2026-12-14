@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { Money } from "@/lib/money";
+import { hourInDouala } from "@/server/domain/douala-hour";
 import { withStatsCache } from "@/server/services/stats-cache";
 
 export type PeriodInput = {
@@ -172,16 +173,18 @@ async function buildDashboardStats(
       amount: Number(r.amount) as Money,
     }));
 
-  const hourlyTraffic = await db.$queryRaw<
-    Array<{ hour: number; tickets: bigint | number }>
-  >`
-    SELECT EXTRACT(HOUR FROM t."createdAt" AT TIME ZONE 'Africa/Douala')::int AS hour,
-           COUNT(*)::int AS tickets
-    FROM "Ticket" t
-    WHERE t."createdAt" >= ${from} AND t."createdAt" < ${to}
-    GROUP BY 1
-    ORDER BY 1
-  `;
+  const ticketTimes = await db.ticket.findMany({
+    where: { createdAt: { gte: from, lt: to } },
+    select: { createdAt: true },
+  });
+  const ticketsByHour = new Map<number, number>();
+  for (const ticket of ticketTimes) {
+    const hour = hourInDouala(ticket.createdAt);
+    ticketsByHour.set(hour, (ticketsByHour.get(hour) ?? 0) + 1);
+  }
+  const hourlyTraffic = [...ticketsByHour.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([hour, tickets]) => ({ hour, tickets }));
 
   const discountsAndVoids = await db.$queryRaw<
     Array<{

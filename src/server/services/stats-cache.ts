@@ -19,7 +19,11 @@ export async function withStatsCache<T>(
   return value;
 }
 
-/** Test-only. */
-export function clearStatsCache(): void {
+export function invalidateStatsCache(): void {
   store.clear();
+}
+
+/** Test-only alias. */
+export function clearStatsCache(): void {
+  invalidateStatsCache();
 }

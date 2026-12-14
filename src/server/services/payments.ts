@@ -6,6 +6,7 @@ import { paymentsIncludeCash } from "@/server/domain/print-payload";
 import { applyLoyaltyForPaidTicket } from "@/server/services/loyalty";
 import { mapOrderToTotals } from "@/server/services/orders";
 import { posEvents } from "@/server/services/pos-events";
+import { invalidateStatsCache } from "@/server/services/stats-cache";
 import type { PrintInstruction } from "@/server/domain/print-payload";
 import { createReceiptPrintJob } from "@/server/services/print-jobs";
 import { redeemVoucherInTx } from "@/server/services/vouchers";
@@ -372,6 +373,7 @@ export async function collectPayment(
         },
         db,
       );
+      invalidateStatsCache();
       return result;
     } catch (error) {
       lastError = error;
