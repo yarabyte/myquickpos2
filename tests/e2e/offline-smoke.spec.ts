@@ -13,7 +13,7 @@ test.describe("PWA / hors ligne (smoke)", () => {
     expect(api.ok()).toBeTruthy();
     const json = (await api.json()) as { display?: string; start_url?: string };
     expect(json.display).toBe("standalone");
-    expect(json.start_url).toBe("/");
+    expect(json.start_url).toBe("/login");
   });
 
   test("raccourci client pointe vers /c", async ({ request, page }) => {

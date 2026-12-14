@@ -38,9 +38,9 @@ describe("manifests PWA", () => {
     expect(manifest.start_url).toBe("/caisse");
   });
 
-  it("garde le manifeste staff sur la racine", () => {
+  it("ouvre le manifeste staff sur la connexion équipe", () => {
     const manifest = buildStaffManifest(branding);
-    expect(manifest.start_url).toBe("/");
+    expect(manifest.start_url).toBe("/login");
     expect(manifest.scope).toBe("/");
   });
 });

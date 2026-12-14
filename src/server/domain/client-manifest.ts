@@ -29,7 +29,7 @@ export function buildStaffManifest(input: {
     id: "/",
     name: input.name,
     description: "Gestion de restaurant — caisse, salle, fidélité",
-    startUrl: "/",
+    startUrl: "/login",
     scope: "/",
     primary: input.primary,
     secondary: input.secondary,
