@@ -942,10 +942,6 @@ export function CaisseShell({
 
   function addProduct(product: PosProduct) {
     if (!order) return;
-    if (order.lines.some((l) => l.status === "SENT")) {
-      toast.message(fr.caisse.cannotEditSent);
-      return;
-    }
 
     const existingDraft = order.lines.find(
       (l) =>
@@ -996,10 +992,6 @@ export function CaisseShell({
 
   function changeQty(lineId: string, qty: number) {
     if (!order || pending) return;
-    if (order.lines.some((l) => l.status === "SENT")) {
-      toast.message(fr.caisse.cannotEditSent);
-      return;
-    }
     if (qty < 1) {
       removeDraft(lineId);
       return;
@@ -1040,10 +1032,6 @@ export function CaisseShell({
 
   function removeDraft(lineId: string) {
     if (!order || pending) return;
-    if (order.lines.some((l) => l.status === "SENT")) {
-      toast.message(fr.caisse.cannotEditSent);
-      return;
-    }
     const previous = order;
     const optimistic: PosOrder = {
       ...order,
@@ -2020,20 +2008,15 @@ export function CaisseShell({
       ? `Table ${selectedTable?.number ?? order.tableNumber ?? "?"} · ${effectivePartyLabel(order.partyLabel)}`
       : `Table ${selectedTable?.number ?? order.tableNumber ?? "?"}`;
 
-  /** Lignes SENT = commande serveuse : la caisse n'édite pas, elle encaisse. */
-  const orderLocked = order.lines.some((l) => l.status === "SENT");
-  const effectiveWorkMode = orderLocked ? "pay" : workMode;
+  const effectiveWorkMode = workMode;
 
-  const readOnlyTicketProps = {
+  const ticketProps = {
     lines: order.lines,
     total: order.totalTtc,
     disabled: pending,
-    ...(orderLocked
-      ? { hint: fr.caisse.readOnlyHint }
-      : {
-          onChangeQty: changeQty,
-          onRemoveDraft: removeDraft,
-        }),
+    onChangeQty: changeQty,
+    onRemoveDraft: removeDraft,
+    onVoidLine: (lineId: string) => setVoidLineId(lineId),
   };
 
   return (
@@ -2042,7 +2025,7 @@ export function CaisseShell({
         "bg-muted/20 grid h-dvh grid-cols-1 gap-0",
         effectiveWorkMode === "pay"
           ? "lg:grid-cols-[minmax(0,1fr)_26rem]"
-          : "lg:grid-cols-[minmax(0,1fr)_20rem_24rem]",
+          : "lg:grid-cols-[minmax(0,1fr)_24rem_24rem]",
       )}
     >
       <section className="border-border flex min-h-0 flex-col gap-3 border-r bg-background p-3 pb-24 lg:pb-3">
@@ -2081,38 +2064,32 @@ export function CaisseShell({
               {fr.caisse.cashBalance} {formatMoney(session.cashBalance)}
             </p>
           </div>
-          {!orderLocked ? (
-            <div className="bg-muted flex rounded-xl p-1">
-              <button
-                type="button"
-                className={cn(
-                  "h-9 rounded-lg px-3 text-sm font-medium transition-colors",
-                  effectiveWorkMode === "pay"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground",
-                )}
-                onClick={() => setWorkMode("pay")}
-              >
-                {fr.caisse.workPay}
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  "h-9 rounded-lg px-3 text-sm font-medium transition-colors",
-                  effectiveWorkMode === "catalog"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground",
-                )}
-                onClick={() => setWorkMode("catalog")}
-              >
-                {fr.caisse.workCatalog}
-              </button>
-            </div>
-          ) : (
-            <span className="bg-accent/15 text-foreground max-w-[14rem] truncate rounded-full px-3 py-1.5 text-xs font-medium">
-              {fr.caisse.readOnlyHint}
-            </span>
-          )}
+          <div className="bg-muted flex rounded-xl p-1">
+            <button
+              type="button"
+              className={cn(
+                "h-9 rounded-lg px-3 text-sm font-medium transition-colors",
+                effectiveWorkMode === "pay"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground",
+              )}
+              onClick={() => setWorkMode("pay")}
+            >
+              {fr.caisse.workPay}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                "h-9 rounded-lg px-3 text-sm font-medium transition-colors",
+                effectiveWorkMode === "catalog"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground",
+              )}
+              onClick={() => setWorkMode("catalog")}
+            >
+              {fr.caisse.workCatalog}
+            </button>
+          </div>
           {!isCounter ? (
             <div className="border-border flex items-center gap-1 rounded-xl border px-1 py-1">
               <Button
@@ -2214,20 +2191,20 @@ export function CaisseShell({
           </>
         ) : (
           <div className="border-border bg-card min-h-0 flex-1 overflow-hidden rounded-xl border p-3 lg:hidden">
-            <OrderTicket className="h-full" {...readOnlyTicketProps} />
+            <OrderTicket className="h-full" {...ticketProps} />
           </div>
         )}
 
         {effectiveWorkMode === "pay" ? (
           <div className="border-border bg-card hidden min-h-0 flex-1 overflow-hidden rounded-xl border p-4 lg:block">
-            <OrderTicket className="h-full" {...readOnlyTicketProps} />
+            <OrderTicket className="h-full" {...ticketProps} />
           </div>
         ) : null}
       </section>
 
       {effectiveWorkMode === "catalog" ? (
         <aside className="border-border bg-card hidden min-h-0 flex-col border-r p-4 lg:flex">
-          <OrderTicket className="min-h-0 flex-1" {...readOnlyTicketProps} />
+          <OrderTicket className="min-h-0 flex-1" {...ticketProps} />
         </aside>
       ) : null}
 
@@ -2265,7 +2242,7 @@ export function CaisseShell({
             </SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
-            <OrderTicket {...readOnlyTicketProps} />
+            <OrderTicket {...ticketProps} />
             {paymentPanel}
           </div>
         </SheetContent>
