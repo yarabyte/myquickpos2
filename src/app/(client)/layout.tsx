@@ -21,24 +21,6 @@ async function restaurantBranding(): Promise<{
   }
 }
 
-export async function loadClientBranding(): Promise<{
-  name: string;
-  logoUrl: string | null;
-}> {
-  try {
-    const settings = await prisma.settings.findUnique({
-      where: { id: "default" },
-      select: { name: true, logoUrl: true },
-    });
-    return {
-      name: settings?.name?.trim() || "Restaurant",
-      logoUrl: settings?.logoUrl ?? null,
-    };
-  } catch {
-    return { name: "Restaurant", logoUrl: null };
-  }
-}
-
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await restaurantBranding();
   return {

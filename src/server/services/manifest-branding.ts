@@ -25,3 +25,21 @@ export async function loadManifestBranding(): Promise<{
     secondary: "#f4f4f5",
   };
 }
+
+export async function loadClientBranding(): Promise<{
+  name: string;
+  logoUrl: string | null;
+}> {
+  try {
+    const settings = await prisma.settings.findUnique({
+      where: { id: "default" },
+      select: { name: true, logoUrl: true },
+    });
+    return {
+      name: settings?.name?.trim() || "Restaurant",
+      logoUrl: settings?.logoUrl ?? null,
+    };
+  } catch {
+    return { name: "Restaurant", logoUrl: null };
+  }
+}

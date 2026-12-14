@@ -1,5 +1,5 @@
 import { ClientSpace } from "@/components/app/client-space";
-import { loadClientBranding } from "@/app/(client)/layout";
+import { loadClientBranding } from "@/server/services/manifest-branding";
 import { isSafeUploadFilename } from "@/server/services/upload-files";
 
 type PageProps = {
