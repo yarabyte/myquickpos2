@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createAction } from "@/lib/action";
 import { prisma } from "@/lib/db";
 import { getEnv } from "@/lib/env";
+import { logger } from "@/lib/logger";
 import { maskPhoneDisplay } from "@/lib/phone";
 import { Permission } from "@/lib/rbac";
 import { buildActionContext } from "@/lib/session";
@@ -61,7 +62,22 @@ export const getCustomerDetailAction = createAction({
   permission: Permission.CUSTOMER_READ,
   schema: z.object({ id: z.string().min(1).max(64) }).strict(),
   getContext: buildActionContext,
-  handler: async (input) => getCustomerAdminDetail(prisma, input.id),
+  handler: async (input) => {
+    try {
+      const detail = await getCustomerAdminDetail(prisma, input.id);
+      return { ok: true as const, detail };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "ERROR";
+      if (reason === "NOT_FOUND") {
+        return { ok: false as const, reason: "NOT_FOUND" as const };
+      }
+      logger.error(
+        { err: error, customerId: input.id },
+        "customer admin detail action failed",
+      );
+      throw error;
+    }
+  },
 });
 
 export const getCustomerAction = createAction({

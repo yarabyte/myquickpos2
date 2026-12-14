@@ -19,8 +19,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fr } from "@/i18n/fr";
+import type { getCustomerAdminDetail } from "@/server/services/customers";
 
-type Detail = Awaited<ReturnType<typeof getCustomerDetailAction>>;
+type Detail = Awaited<ReturnType<typeof getCustomerAdminDetail>>;
+
+type InitialState =
+  | { status: "ready"; detail: Detail }
+  | { status: "missing" }
+  | { status: "error" };
 
 const doualaDateTime = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Africa/Douala",
@@ -66,21 +72,38 @@ function voucherKindLabel(kind: string): string {
   );
 }
 
-export function CustomerDetailAdmin({ customerId }: { customerId: string }) {
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+export function CustomerDetailAdmin({
+  customerId,
+  initialState,
+}: {
+  customerId: string;
+  initialState: InitialState;
+}) {
+  const [detail, setDetail] = useState<Detail | null>(
+    initialState.status === "ready" ? initialState.detail : null,
+  );
+  const [missing, setMissing] = useState(initialState.status === "missing");
+  const [failed, setFailed] = useState(initialState.status === "error");
+  const [loaded, setLoaded] = useState(true);
   const [pending, startTransition] = useTransition();
 
   const reload = useCallback(() => {
     startTransition(async () => {
       try {
-        const data = await getCustomerDetailAction({ id: customerId });
-        setDetail(data);
+        const result = await getCustomerDetailAction({ id: customerId });
+        if (!result.ok) {
+          setDetail(null);
+          setMissing(true);
+          setFailed(false);
+          return;
+        }
+        setDetail(result.detail);
         setMissing(false);
+        setFailed(false);
       } catch {
         setDetail(null);
-        setMissing(true);
+        setMissing(false);
+        setFailed(true);
       } finally {
         setLoaded(true);
       }
@@ -88,8 +111,9 @@ export function CustomerDetailAdmin({ customerId }: { customerId: string }) {
   }, [customerId]);
 
   useEffect(() => {
+    if (initialState.status === "ready") return;
     reload();
-  }, [reload]);
+  }, [initialState.status, reload]);
 
   if (!loaded) {
     return (
@@ -106,7 +130,7 @@ export function CustomerDetailAdmin({ customerId }: { customerId: string }) {
     );
   }
 
-  if (missing || !detail) {
+  if (missing || failed || !detail) {
     return (
       <div className="space-y-4">
         <Button type="button" variant="ghost" size="sm" asChild>
@@ -116,7 +140,7 @@ export function CustomerDetailAdmin({ customerId }: { customerId: string }) {
           </Link>
         </Button>
         <EmptyState
-          title={fr.customers.errors.NOT_FOUND}
+          title={missing ? fr.customers.errors.NOT_FOUND : fr.common.error}
           actionLabel={fr.common.retry}
           onAction={reload}
         />

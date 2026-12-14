@@ -125,6 +125,43 @@ describe("getCustomerAdminDetail", () => {
     expect(detail.loyaltyConsent).toBe(true);
     expect(detail.marketingConsent).toBe(false);
   });
+
+  it("affiche l’identité même si les bons ou visites échouent", async () => {
+    const db = {
+      customer: {
+        findFirst: vi.fn(async () => customer()),
+      },
+      consent: {
+        findMany: vi.fn(async () => []),
+      },
+      loyaltyRule: {
+        findFirst: vi.fn(async () => null),
+      },
+      loyaltyLedger: {
+        findMany: vi.fn(async () => []),
+      },
+      voucher: {
+        findMany: vi.fn(async () => {
+          throw new Error("VOUCHER_QUERY_FAILED");
+        }),
+      },
+      order: {
+        findMany: vi.fn(async () => {
+          throw new Error("VISIT_QUERY_FAILED");
+        }),
+        count: vi.fn(async () => {
+          throw new Error("VISIT_QUERY_FAILED");
+        }),
+      },
+    };
+
+    const detail = await getCustomerAdminDetail(db as never, "c1");
+    expect(detail.id).toBe("c1");
+    expect(detail.firstName).toBe("Ada");
+    expect(detail.vouchers).toEqual([]);
+    expect(detail.visits).toEqual([]);
+    expect(detail.visitCount).toBe(0);
+  });
 });
 
 describe("listCustomers", () => {

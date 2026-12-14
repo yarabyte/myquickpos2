@@ -11,6 +11,7 @@ import { formatCustomerNumber } from "@/server/domain/customer-number";
 import { signCustomerQr } from "@/server/domain/customer-qr";
 import { voucherState } from "@/server/domain/voucher-fsm";
 import { WhatsAppPriority } from "@/server/domain/whatsapp-priority";
+import { logger } from "@/lib/logger";
 import { getCustomerLoyaltyBalance } from "@/server/services/loyalty";
 import { listCustomerVouchers } from "@/server/services/vouchers";
 import type { WhatsAppSender } from "@/server/services/whatsapp";
@@ -707,6 +708,23 @@ function latestConsentGranted(
   return Boolean(fallbackAt);
 }
 
+async function loadDetailPart<T>(
+  customerId: string,
+  part: string,
+  fallback: T,
+  load: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    logger.error(
+      { err: error, customerId, part },
+      "customer admin detail partial load failed",
+    );
+    return fallback;
+  }
+}
+
 export async function getCustomerAdminDetail(
   db: PrismaClient,
   customerId: string,
@@ -719,42 +737,55 @@ export async function getCustomerAdminDetail(
   }
 
   const [consents, loyalty, vouchers, visits, visitCount] = await Promise.all([
-    db.consent.findMany({
-      where: { customerId: customer.id },
-      orderBy: { at: "desc" },
-      take: 20,
-    }),
-    getCustomerLoyaltyBalance(db, customer.id),
-    listCustomerVouchers(db, customer.id),
-    db.order.findMany({
-      where: {
-        customerId: customer.id,
-        status: "PAID",
-        ticket: { isNot: null },
-      },
-      select: {
-        id: true,
-        outlet: true,
-        covers: true,
-        createdAt: true,
-        ticket: {
-          select: {
-            fiscalNumber: true,
-            totalTtc: true,
-            createdAt: true,
+    loadDetailPart(customer.id, "consents", [], () =>
+      db.consent.findMany({
+        where: { customerId: customer.id },
+        orderBy: { at: "desc" },
+        take: 20,
+      }),
+    ),
+    loadDetailPart(
+      customer.id,
+      "loyalty",
+      { balance: 0, towardNext: 0, rule: null },
+      () => getCustomerLoyaltyBalance(db, customer.id),
+    ),
+    loadDetailPart(customer.id, "vouchers", [], () =>
+      listCustomerVouchers(db, customer.id),
+    ),
+    loadDetailPart(customer.id, "visits", [], () =>
+      db.order.findMany({
+        where: {
+          customerId: customer.id,
+          status: "PAID",
+          ticket: { isNot: null },
+        },
+        select: {
+          id: true,
+          outlet: true,
+          covers: true,
+          createdAt: true,
+          ticket: {
+            select: {
+              fiscalNumber: true,
+              totalTtc: true,
+              createdAt: true,
+            },
           },
         },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 12,
-    }),
-    db.order.count({
-      where: {
-        customerId: customer.id,
-        status: "PAID",
-        ticket: { isNot: null },
-      },
-    }),
+        orderBy: { updatedAt: "desc" },
+        take: 12,
+      }),
+    ),
+    loadDetailPart(customer.id, "visitCount", 0, () =>
+      db.order.count({
+        where: {
+          customerId: customer.id,
+          status: "PAID",
+          ticket: { isNot: null },
+        },
+      }),
+    ),
   ]);
 
   const datedVisits = visits

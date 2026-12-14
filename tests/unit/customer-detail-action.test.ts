@@ -86,8 +86,23 @@ describe("getCustomerDetailAction", () => {
     } as never);
 
     await expect(getCustomerDetailAction({ id: "c1" })).resolves.toEqual({
-      id: "c1",
+      ok: true,
+      detail: { id: "c1" },
     });
     expect(getCustomerAdminDetail).toHaveBeenCalledWith({}, "c1");
+  });
+
+  it("retourne NOT_FOUND sans lever d’exception", async () => {
+    vi.mocked(buildActionContext).mockResolvedValue({
+      user: { id: "u1", role: "MANAGER", isActive: true },
+      ip: "1.1.1.1",
+      deviceId: null,
+    });
+    vi.mocked(getCustomerAdminDetail).mockRejectedValue(new Error("NOT_FOUND"));
+
+    await expect(getCustomerDetailAction({ id: "missing" })).resolves.toEqual({
+      ok: false,
+      reason: "NOT_FOUND",
+    });
   });
 });
