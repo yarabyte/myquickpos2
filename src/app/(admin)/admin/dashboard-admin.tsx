@@ -13,8 +13,8 @@ import {
   exportDashboardCsvAction,
   getDashboardStatsAction,
 } from "@/app/actions/stats";
-import { StatCard } from "@/components/app/stat-card";
 import { MoneyDisplay } from "@/components/app/money-display";
+import { StatCard } from "@/components/app/stat-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -28,8 +28,14 @@ import {
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-
-const DOUALA_TZ = "Africa/Douala";
+import {
+  customPeriodRange,
+  presetPeriodRange,
+} from "@/server/domain/dashboard-period";
+import {
+  DashboardPeriodFilter,
+  type DashboardFilter,
+} from "./dashboard-period-filter";
 
 const PaymentMethodChart = dynamic(
   () =>
@@ -47,37 +53,14 @@ const HourlyTrafficChart = dynamic(
   { ssr: false, loading: () => <Skeleton className="h-[280px] w-full" /> },
 );
 
-type PeriodPreset = "today" | "7d" | "30d";
-
 type DashboardStats = Awaited<ReturnType<typeof getDashboardStatsAction>>;
 
-function ymdInDouala(date: Date): { y: number; m: number; d: number } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: DOUALA_TZ,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  }).formatToParts(date);
-  const get = (t: string) =>
-    Number(parts.find((p) => p.type === t)?.value ?? "0");
-  return { y: get("year"), m: get("month"), d: get("day") };
-}
-
-/** Midnight at given local date in Douala (UTC+1, no DST). */
-function doualaMidnightUtc(y: number, m: number, d: number): Date {
-  return new Date(Date.UTC(y, m - 1, d - 1, 23, 0, 0, 0));
-}
-
-function periodRange(preset: PeriodPreset): { from: string; to: string } {
-  const { y, m, d } = ymdInDouala(new Date());
-  const end = doualaMidnightUtc(y, m, d + 1);
-  const startOffset = preset === "today" ? 0 : preset === "7d" ? 6 : 29;
-  const startAnchor = new Date(Date.UTC(y, m - 1, d - startOffset));
-  const sy = startAnchor.getUTCFullYear();
-  const sm = startAnchor.getUTCMonth() + 1;
-  const sd = startAnchor.getUTCDate();
-  const start = doualaMidnightUtc(sy, sm, sd);
-  return { from: start.toISOString(), to: end.toISOString() };
+function filterRange(filter: DashboardFilter): { from: string; to: string } {
+  const range =
+    filter.kind === "preset"
+      ? presetPeriodRange(filter.preset)
+      : customPeriodRange(filter.from, filter.to);
+  return { from: range.from.toISOString(), to: range.to.toISOString() };
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -91,13 +74,15 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 export function DashboardAdmin() {
-  const [preset, setPreset] = useState<PeriodPreset>("7d");
+  const [filter, setFilter] = useState<DashboardFilter>({
+    kind: "preset",
+    preset: "7d",
+  });
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const range = useMemo(() => periodRange(preset), [preset]);
-
   const reload = useCallback(() => {
+    const range = filterRange(filter);
     startTransition(async () => {
       try {
         const data = await getDashboardStatsAction({
@@ -109,7 +94,7 @@ export function DashboardAdmin() {
         toast.error(fr.common.error);
       }
     });
-  }, [range.from, range.to]);
+  }, [filter]);
 
   useEffect(() => {
     reload();
@@ -151,31 +136,11 @@ export function DashboardAdmin() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div
-          className="bg-muted/50 inline-flex flex-wrap gap-1 rounded-lg p-1"
-          role="group"
-          aria-label={fr.dashboard.title}
-        >
-          {(
-            [
-              ["today", fr.dashboard.periodToday],
-              ["7d", fr.dashboard.period7d],
-              ["30d", fr.dashboard.period30d],
-            ] as const
-          ).map(([key, label]) => (
-            <Button
-              key={key}
-              type="button"
-              size="sm"
-              variant={preset === key ? "default" : "ghost"}
-              disabled={pending}
-              className="h-8"
-              onClick={() => setPreset(key)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <DashboardPeriodFilter
+          filter={filter}
+          disabled={pending}
+          onChange={setFilter}
+        />
         <Button
           type="button"
           variant="outline"
@@ -184,6 +149,7 @@ export function DashboardAdmin() {
           onClick={() => {
             startTransition(async () => {
               try {
+                const range = filterRange(filter);
                 const csv = await exportDashboardCsvAction({
                   from: range.from,
                   to: range.to,

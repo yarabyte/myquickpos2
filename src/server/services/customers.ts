@@ -9,7 +9,10 @@ import {
 import { issueCustomerActivationToken } from "@/server/services/customer-activation-token";
 import { formatCustomerNumber } from "@/server/domain/customer-number";
 import { signCustomerQr } from "@/server/domain/customer-qr";
+import { voucherState } from "@/server/domain/voucher-fsm";
 import { WhatsAppPriority } from "@/server/domain/whatsapp-priority";
+import { getCustomerLoyaltyBalance } from "@/server/services/loyalty";
+import { listCustomerVouchers } from "@/server/services/vouchers";
 import type { WhatsAppSender } from "@/server/services/whatsapp";
 
 export const CONSENT_VERSION = "1.0";
@@ -541,7 +544,7 @@ export async function listCustomers(
     skip?: number;
   },
 ) {
-  const take = Math.min(input.take ?? 50, 100);
+  const take = Math.min(input.take ?? 20, 100);
   const skip = input.skip ?? 0;
   const where: Prisma.CustomerWhereInput = {
     anonymizedAt: null,
@@ -570,16 +573,258 @@ export async function listCustomers(
     db.customer.count({ where }),
   ]);
 
+  const summaries = await customerListSummaries(
+    db,
+    items.map((c) => c.id),
+  );
+
   return {
     total,
-    items: items.map((c) => ({
-      id: c.id,
-      customerNumber: c.customerNumber,
-      firstName: c.firstName,
-      lastName: c.lastName,
-      phoneMasked: maskPhoneDisplay(c.phone),
-      tags: c.tags,
-      createdAt: c.createdAt,
+    items: items.map((c) => {
+      const summary = summaries.get(c.id);
+      return {
+        id: c.id,
+        customerNumber: c.customerNumber,
+        firstName: c.firstName,
+        lastName: c.lastName,
+        phoneMasked: maskPhoneDisplay(c.phone),
+        tags: c.tags,
+        createdAt: c.createdAt,
+        lastVisitAt: summary?.lastVisitAt ?? null,
+        loyaltyBalance: summary?.loyaltyBalance ?? 0,
+        activeVoucherCount: summary?.activeVoucherCount ?? 0,
+      };
+    }),
+  };
+}
+
+const ACTIVE_VOUCHER_STATUSES = ["ACTIVE", "TRANSFER_PENDING"] as const;
+
+async function customerListSummaries(
+  db: PrismaClient,
+  customerIds: string[],
+): Promise<
+  Map<
+    string,
+    {
+      lastVisitAt: Date | null;
+      loyaltyBalance: number;
+      activeVoucherCount: number;
+    }
+  >
+> {
+  const map = new Map<
+    string,
+    {
+      lastVisitAt: Date | null;
+      loyaltyBalance: number;
+      activeVoucherCount: number;
+    }
+  >();
+  for (const id of customerIds) {
+    map.set(id, {
+      lastVisitAt: null,
+      loyaltyBalance: 0,
+      activeVoucherCount: 0,
+    });
+  }
+  if (customerIds.length === 0) return map;
+
+  const now = new Date();
+  const [paidVisits, ledger, vouchers] = await Promise.all([
+    db.order.findMany({
+      where: {
+        customerId: { in: customerIds },
+        status: "PAID",
+        ticket: { isNot: null },
+      },
+      select: {
+        customerId: true,
+        ticket: { select: { createdAt: true } },
+      },
+    }),
+    db.loyaltyLedger.groupBy({
+      by: ["customerId"],
+      where: { customerId: { in: customerIds } },
+      _sum: { delta: true },
+    }),
+    db.voucher.findMany({
+      where: {
+        ownerCustomerId: { in: customerIds },
+        status: { in: [...ACTIVE_VOUCHER_STATUSES] },
+      },
+      select: {
+        ownerCustomerId: true,
+        status: true,
+        expiresAt: true,
+        transferredOnce: true,
+      },
+    }),
+  ]);
+
+  for (const visit of paidVisits) {
+    if (!visit.customerId || !visit.ticket) continue;
+    const row = map.get(visit.customerId);
+    if (!row) continue;
+    const at = visit.ticket.createdAt;
+    if (!row.lastVisitAt || at.getTime() > row.lastVisitAt.getTime()) {
+      row.lastVisitAt = at;
+    }
+  }
+
+  for (const entry of ledger) {
+    const row = map.get(entry.customerId);
+    if (!row) continue;
+    row.loyaltyBalance = entry._sum.delta ?? 0;
+  }
+
+  for (const voucher of vouchers) {
+    if (!voucher.ownerCustomerId) continue;
+    const state = voucherState(
+      {
+        status: voucher.status,
+        expiresAt: voucher.expiresAt,
+        transferredOnce: voucher.transferredOnce,
+      },
+      now,
+    );
+    if (state !== "ACTIVE" && state !== "TRANSFER_PENDING") continue;
+    const row = map.get(voucher.ownerCustomerId);
+    if (!row) continue;
+    row.activeVoucherCount += 1;
+  }
+
+  return map;
+}
+
+function latestConsentGranted(
+  consents: Array<{ type: string; granted: boolean }>,
+  type: "LOYALTY" | "MARKETING",
+  fallbackAt: Date | null,
+): boolean {
+  const latest = consents.find((c) => c.type === type);
+  if (latest) return latest.granted;
+  return Boolean(fallbackAt);
+}
+
+export async function getCustomerAdminDetail(
+  db: PrismaClient,
+  customerId: string,
+) {
+  const customer = await db.customer.findFirst({
+    where: { id: customerId, anonymizedAt: null, deletedAt: null },
+  });
+  if (!customer) {
+    throw new Error("NOT_FOUND");
+  }
+
+  const [consents, loyalty, vouchers, visits, visitCount] = await Promise.all([
+    db.consent.findMany({
+      where: { customerId: customer.id },
+      orderBy: { at: "desc" },
+      take: 20,
+    }),
+    getCustomerLoyaltyBalance(db, customer.id),
+    listCustomerVouchers(db, customer.id),
+    db.order.findMany({
+      where: {
+        customerId: customer.id,
+        status: "PAID",
+        ticket: { isNot: null },
+      },
+      select: {
+        id: true,
+        outlet: true,
+        covers: true,
+        createdAt: true,
+        ticket: {
+          select: {
+            fiscalNumber: true,
+            totalTtc: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 12,
+    }),
+    db.order.count({
+      where: {
+        customerId: customer.id,
+        status: "PAID",
+        ticket: { isNot: null },
+      },
+    }),
+  ]);
+
+  const datedVisits = visits
+    .flatMap((v) => {
+      if (!v.ticket) return [];
+      return [
+        {
+          orderId: v.id,
+          outlet: v.outlet,
+          covers: v.covers,
+          fiscalNumber: v.ticket.fiscalNumber,
+          totalTtc: v.ticket.totalTtc,
+          visitedAt: v.ticket.createdAt,
+        },
+      ];
+    })
+    .sort((a, b) => b.visitedAt.getTime() - a.visitedAt.getTime());
+
+  return {
+    id: customer.id,
+    customerNumber: customer.customerNumber,
+    firstName: customer.firstName,
+    lastName: customer.lastName,
+    phone: customer.phone,
+    phoneMasked: maskPhoneDisplay(customer.phone),
+    tags: customer.tags,
+    birthDay: customer.birthDay,
+    birthMonth: customer.birthMonth,
+    source: customer.source,
+    createdAt: customer.createdAt,
+    loyaltyConsent: latestConsentGranted(
+      consents,
+      "LOYALTY",
+      customer.loyaltyConsentAt,
+    ),
+    marketingConsent: latestConsentGranted(
+      consents,
+      "MARKETING",
+      customer.marketingConsentAt,
+    ),
+    consents: consents.map((c) => ({
+      type: c.type,
+      granted: c.granted,
+      at: c.at,
+      version: c.version,
     })),
+    loyalty: {
+      balance: loyalty.balance,
+      towardNext: loyalty.towardNext,
+      needed: loyalty.rule?.x ?? 0,
+      rewardCount: loyalty.rule?.y ?? 0,
+      ruleVersion: loyalty.rule?.version ?? null,
+    },
+    vouchers: vouchers.map((v) => ({
+      id: v.id,
+      kind: v.kind,
+      status: v.status,
+      effectiveStatus: v.effectiveStatus,
+      displayCode: v.displayCode,
+      productName: v.productName,
+      expiresAt: v.expiresAt,
+      transferredOnce: v.transferredOnce,
+    })),
+    activeVoucherCount: vouchers.filter(
+      (v) =>
+        v.effectiveStatus === "ACTIVE" ||
+        v.effectiveStatus === "TRANSFER_PENDING",
+    ).length,
+    lastVisitAt: datedVisits[0]?.visitedAt ?? null,
+    visitCount,
+    visits: datedVisits,
   };
 }

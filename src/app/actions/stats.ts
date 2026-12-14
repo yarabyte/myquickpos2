@@ -6,6 +6,10 @@ import { prisma } from "@/lib/db";
 import { Permission } from "@/lib/rbac";
 import { buildActionContext } from "@/lib/session";
 import {
+  DASHBOARD_MAX_DAYS,
+  inclusiveDayCount,
+} from "@/server/domain/dashboard-period";
+import {
   getDashboardStats,
   previousPeriod,
   statsToCsv,
@@ -29,6 +33,9 @@ export const getDashboardStatsAction = createAction({
     if (to.getTime() <= from.getTime()) {
       throw new Error("INVALID_PERIOD");
     }
+    if (inclusiveDayCount(from, to) > DASHBOARD_MAX_DAYS) {
+      throw new Error("INVALID_PERIOD");
+    }
     const { prevFrom, prevTo } = previousPeriod(from, to);
     return getDashboardStats(prisma, { from, to, prevFrom, prevTo });
   },
@@ -43,6 +50,12 @@ export const exportDashboardCsvAction = createAction({
   handler: async (input) => {
     const from = new Date(input.from);
     const to = new Date(input.to);
+    if (to.getTime() <= from.getTime()) {
+      throw new Error("INVALID_PERIOD");
+    }
+    if (inclusiveDayCount(from, to) > DASHBOARD_MAX_DAYS) {
+      throw new Error("INVALID_PERIOD");
+    }
     const { prevFrom, prevTo } = previousPeriod(from, to);
     const stats = await getDashboardStats(prisma, {
       from,

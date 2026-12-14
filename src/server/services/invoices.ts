@@ -769,29 +769,66 @@ export async function listInvoices(
     companyId?: string;
     status?: InvoiceStatus;
     type?: InvoiceType;
+    search?: string;
+    openOnly?: boolean;
     take?: number;
     skip?: number;
   },
 ) {
+  const search = input?.search?.trim();
   const rows = await db.invoice.findMany({
     where: {
       ...(input?.companyId ? { companyId: input.companyId } : {}),
       ...(input?.status ? { status: input.status } : {}),
       ...(input?.type ? { type: input.type } : {}),
+      ...(search
+        ? {
+            OR: [
+              { number: { contains: search, mode: "insensitive" } },
+              {
+                company: {
+                  legalName: { contains: search, mode: "insensitive" },
+                },
+              },
+            ],
+          }
+        : {}),
     },
     orderBy: { issueDate: "desc" },
-    take: input?.take ?? 50,
-    skip: input?.skip ?? 0,
     include: {
       payments: { select: { amount: true } },
       creditNotes: { select: { totalTtc: true } },
       company: { select: { id: true, legalName: true } },
     },
   });
-  return rows.map((inv) => ({
+  const mapped = rows.map((inv) => ({
     ...inv,
     balance: invoiceBalance(inv, inv.payments, inv.creditNotes),
   }));
+  const filtered = input?.openOnly
+    ? mapped.filter(
+        (inv) =>
+          inv.balance > 0 &&
+          inv.status !== "CANCELLED" &&
+          inv.type !== "CREDIT_NOTE",
+      )
+    : mapped;
+  const take = Math.min(input?.take ?? 20, 100);
+  const skip = input?.skip ?? 0;
+  const outstanding = filtered.reduce(
+    (sum, inv) =>
+      inv.balance > 0 &&
+      inv.status !== "CANCELLED" &&
+      inv.type !== "CREDIT_NOTE"
+        ? sum + inv.balance
+        : sum,
+    0,
+  );
+  return {
+    total: filtered.length,
+    outstanding,
+    items: filtered.slice(skip, skip + take),
+  };
 }
 
 export type AgingReport = {

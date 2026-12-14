@@ -11,6 +11,7 @@ import { verifyCustomerQr } from "@/server/domain/customer-qr";
 import {
   anonymizeCustomer,
   createExpressCustomer,
+  getCustomerAdminDetail,
   listCustomers,
   searchCustomers,
   updateCustomer,
@@ -53,6 +54,14 @@ export const listCustomersAction = createAction({
       ...(input.take !== undefined ? { take: input.take } : {}),
       ...(input.skip !== undefined ? { skip: input.skip } : {}),
     }),
+});
+
+export const getCustomerDetailAction = createAction({
+  name: "getCustomerDetail",
+  permission: Permission.CUSTOMER_READ,
+  schema: z.object({ id: z.string().min(1).max(64) }).strict(),
+  getContext: buildActionContext,
+  handler: async (input) => getCustomerAdminDetail(prisma, input.id),
 });
 
 export const getCustomerAction = createAction({

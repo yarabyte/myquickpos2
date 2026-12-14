@@ -22,10 +22,20 @@ import {
 export const listCompaniesAction = createAction({
   name: "listCompanies",
   permission: Permission.COMPANY_MANAGE,
-  schema: z.object({ query: z.string().max(120).optional() }).strict(),
+  schema: z
+    .object({
+      query: z.string().max(120).optional(),
+      take: z.number().int().min(1).max(100).optional(),
+      skip: z.number().int().min(0).optional(),
+    })
+    .strict(),
   getContext: buildActionContext,
   handler: async (input) =>
-    listCompanies(prisma, input.query ? { query: input.query } : {}),
+    listCompanies(prisma, {
+      ...(input.query ? { query: input.query } : {}),
+      ...(input.take !== undefined ? { take: input.take } : {}),
+      ...(input.skip !== undefined ? { skip: input.skip } : {}),
+    }),
 });
 
 export const getCompanyAction = createAction({

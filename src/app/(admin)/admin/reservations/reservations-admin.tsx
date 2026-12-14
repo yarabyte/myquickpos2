@@ -176,8 +176,10 @@ export function ReservationsAdmin({ staffUserId }: { staffUserId: string }) {
     startTransition(async () => {
       try {
         const list = await listCompaniesAction({});
-        setCompanies(list.map((c) => ({ id: c.id, legalName: c.legalName })));
-        const first = list[0];
+        setCompanies(
+          list.items.map((c) => ({ id: c.id, legalName: c.legalName })),
+        );
+        const first = list.items[0];
         if (first) {
           setForm((s) => (s.companyId ? s : { ...s, companyId: first.id }));
           setCompanyMode("existing");

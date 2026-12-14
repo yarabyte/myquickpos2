@@ -9,13 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useTransition,
-} from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { v7 as uuidv7 } from "uuid";
 import { listCompaniesAction } from "@/app/actions/companies";
@@ -27,6 +21,7 @@ import {
   issueGroupedInvoiceAction,
   listInvoicesAction,
 } from "@/app/actions/invoices";
+import { ListPagination } from "@/components/app/list-pagination";
 import { MoneyDisplay } from "@/components/app/money-display";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,8 +60,15 @@ import {
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import {
+  ADMIN_PAGE_SIZE,
+  clampPage,
+  pageOffset,
+} from "@/server/domain/pagination";
 
-type InvoiceRow = Awaited<ReturnType<typeof listInvoicesAction>>[number];
+type InvoiceRow = Awaited<
+  ReturnType<typeof listInvoicesAction>
+>["items"][number];
 type InvoiceStatus = InvoiceRow["status"];
 type PaymentMethod = "CASH" | "ORANGE_MONEY" | "MTN_MOMO" | "CARD";
 type StatusFilter = "all" | "open" | "OVERDUE" | "PAID";
@@ -123,9 +125,13 @@ function canCollect(inv: InvoiceRow): boolean {
 
 export function InvoicesAdmin() {
   const [rows, setRows] = useState<InvoiceRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [outstanding, setOutstanding] = useState(0);
+  const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState(false);
   const [pending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [companies, setCompanies] = useState<
     Array<{ id: string; legalName: string }>
@@ -145,23 +151,45 @@ export function InvoicesAdmin() {
   const [groupFrom, setGroupFrom] = useState("");
   const [groupTo, setGroupTo] = useState("");
 
+  const currentPage = clampPage(page, total);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const next = search.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== next) setPage(1);
+        return next;
+      });
+    }, 300);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [search]);
+
   const reload = useCallback(() => {
     startTransition(async () => {
       try {
         const list = await listInvoicesAction({
-          take: 100,
+          take: ADMIN_PAGE_SIZE,
+          skip: pageOffset(currentPage, total),
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
+          ...(statusFilter === "open" ? { openOnly: true } : {}),
           ...(statusFilter === "OVERDUE" || statusFilter === "PAID"
             ? { status: statusFilter }
             : {}),
         });
-        setRows(list);
+        setRows(list.items);
+        setTotal(list.total);
+        setOutstanding(list.outstanding);
+        const nextPage = clampPage(currentPage, list.total);
+        if (nextPage !== currentPage) setPage(nextPage);
       } catch {
         toast.error(fr.common.error);
       } finally {
         setLoaded(true);
       }
     });
-  }, [statusFilter]);
+  }, [statusFilter, debouncedSearch, currentPage, total]);
 
   useEffect(() => {
     reload();
@@ -171,36 +199,15 @@ export function InvoicesAdmin() {
     startTransition(async () => {
       try {
         const list = await listCompaniesAction({});
-        setCompanies(list.map((c) => ({ id: c.id, legalName: c.legalName })));
-        if (list[0]) setIssueCompanyId(list[0].id);
+        setCompanies(
+          list.items.map((c) => ({ id: c.id, legalName: c.legalName })),
+        );
+        if (list.items[0]) setIssueCompanyId(list.items[0].id);
       } catch {
         /* ignore */
       }
     });
   }, []);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows.filter((inv) => {
-      if (statusFilter === "open") {
-        if (!canCollect(inv)) return false;
-      }
-      if (!q) return true;
-      return (
-        inv.number.toLowerCase().includes(q) ||
-        inv.company.legalName.toLowerCase().includes(q)
-      );
-    });
-  }, [rows, search, statusFilter]);
-
-  const outstanding = useMemo(
-    () =>
-      filtered.reduce(
-        (sum, inv) => sum + (canCollect(inv) ? inv.balance : 0),
-        0,
-      ),
-    [filtered],
-  );
 
   const filters: Array<{ id: StatusFilter; label: string }> = [
     { id: "all", label: fr.invoices.filterAll },
@@ -266,6 +273,7 @@ export function InvoicesAdmin() {
                 )}
                 onClick={() => {
                   setStatusFilter(f.id);
+                  setPage(1);
                 }}
               >
                 {f.label}
@@ -297,7 +305,7 @@ export function InvoicesAdmin() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-sm tabular-nums">
-          {fr.invoices.invoiceCount.replace("{n}", String(filtered.length))}
+          {fr.invoices.invoiceCount.replace("{n}", String(total))}
         </p>
         {outstanding > 0 ? (
           <p className="text-sm">
@@ -317,7 +325,7 @@ export function InvoicesAdmin() {
           <Skeleton className="h-12 w-full rounded-lg" />
           <Skeleton className="h-12 w-full rounded-lg" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="border-border flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-14 text-center">
           <FileText
             className="text-muted-foreground size-8 opacity-60"
@@ -363,7 +371,7 @@ export function InvoicesAdmin() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((inv) => {
+              {rows.map((inv) => {
                 const statusLabel =
                   fr.invoices.statusLabels[
                     inv.status as keyof typeof fr.invoices.statusLabels
@@ -464,6 +472,13 @@ export function InvoicesAdmin() {
           </Table>
         </div>
       )}
+
+      <ListPagination
+        page={currentPage}
+        total={total}
+        disabled={pending}
+        onPageChange={setPage}
+      />
 
       <Dialog open={collectOpen} onOpenChange={setCollectOpen}>
         <DialogContent className="sm:max-w-md">

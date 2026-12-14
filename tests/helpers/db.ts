@@ -58,6 +58,9 @@ export async function resetPosTables(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "Ticket" DISABLE TRIGGER ticket_no_update`,
   );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "LoyaltyLedger" DISABLE TRIGGER loyalty_ledger_immutable`,
+  );
   try {
     await prisma.payment.deleteMany();
     await prisma.printJob.deleteMany();
@@ -82,6 +85,9 @@ export async function resetPosTables(prisma: PrismaClient): Promise<void> {
     );
     await prisma.$executeRawUnsafe(
       `ALTER TABLE "Ticket" ENABLE TRIGGER ticket_no_update`,
+    );
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "LoyaltyLedger" ENABLE TRIGGER loyalty_ledger_immutable`,
     );
   }
 }

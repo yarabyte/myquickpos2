@@ -12,6 +12,7 @@ import {
   updateProductAction,
 } from "@/app/actions/catalog";
 import { useConfirm } from "@/components/app/confirm-dialog";
+import { ListPagination } from "@/components/app/list-pagination";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,6 +35,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import {
+  ADMIN_PAGE_SIZE,
+  clampPage,
+  pageSlice,
+} from "@/server/domain/pagination";
 import type { PosCategory, PosProduct } from "@/types/pos-ui";
 
 type CatalogueAdminProps = {
@@ -55,6 +61,7 @@ export function CatalogueAdmin({
   );
   const [search, setSearch] = useState("");
   const [filterCategoryId, setFilterCategoryId] = useState<string>("all");
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<PosProduct | null>(null);
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
@@ -90,6 +97,9 @@ export function CatalogueAdmin({
       );
     });
   }, [products, search, filterCategoryId, categoryById]);
+
+  const currentPage = clampPage(page, filteredProducts.length);
+  const pageProducts = pageSlice(filteredProducts, currentPage);
 
   function openEdit(product: PosProduct) {
     setEditing(product);
@@ -248,6 +258,7 @@ export function CatalogueAdmin({
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
+                setPage(1);
               }}
               placeholder={fr.catalog.searchProducts}
               aria-label={fr.common.search}
@@ -258,6 +269,7 @@ export function CatalogueAdmin({
             value={filterCategoryId}
             onChange={(e) => {
               setFilterCategoryId(e.target.value);
+              setPage(1);
             }}
             aria-label={fr.catalog.category}
           >
@@ -352,7 +364,7 @@ export function CatalogueAdmin({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredProducts.map((p) => (
+              {pageProducts.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="font-medium">
                     {p.name}
@@ -436,6 +448,12 @@ export function CatalogueAdmin({
             </TableBody>
           </Table>
         )}
+        <ListPagination
+          page={currentPage}
+          total={filteredProducts.length}
+          pageSize={ADMIN_PAGE_SIZE}
+          onPageChange={setPage}
+        />
       </TabsContent>
 
       <TabsContent value="categories" className="space-y-4 pt-4">

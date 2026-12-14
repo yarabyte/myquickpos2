@@ -8,6 +8,7 @@ import {
   createCompanyAction,
   listCompaniesAction,
 } from "@/app/actions/companies";
+import { ListPagination } from "@/components/app/list-pagination";
 import { MoneyDisplay } from "@/components/app/money-display";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fr } from "@/i18n/fr";
+import {
+  ADMIN_PAGE_SIZE,
+  clampPage,
+  pageOffset,
+} from "@/server/domain/pagination";
 
 type Row = {
   id: string;
@@ -34,6 +40,8 @@ type Row = {
 
 export function CompaniesAdmin() {
   const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -49,21 +57,29 @@ export function CompaniesAdmin() {
 
   useEffect(() => {
     const id = window.setTimeout(() => {
-      setDebouncedSearch(search.trim());
+      const next = search.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== next) setPage(1);
+        return next;
+      });
     }, 300);
     return () => {
       window.clearTimeout(id);
     };
   }, [search]);
 
+  const currentPage = clampPage(page, total);
+
   const reload = useCallback(() => {
     startTransition(async () => {
       try {
         const res = await listCompaniesAction({
           query: debouncedSearch.length >= 2 ? debouncedSearch : undefined,
+          take: ADMIN_PAGE_SIZE,
+          skip: pageOffset(currentPage, total),
         });
         setRows(
-          res.map((c) => ({
+          res.items.map((c) => ({
             id: c.id,
             legalName: c.legalName,
             niu: c.niu,
@@ -72,13 +88,16 @@ export function CompaniesAdmin() {
             primaryContact: c.primaryContact,
           })),
         );
+        setTotal(res.total);
+        const nextPage = clampPage(currentPage, res.total);
+        if (nextPage !== currentPage) setPage(nextPage);
       } catch {
         toast.error(fr.common.error);
       } finally {
         setLoaded(true);
       }
     });
-  }, [debouncedSearch]);
+  }, [debouncedSearch, currentPage, total]);
 
   useEffect(() => {
     reload();
@@ -228,7 +247,7 @@ export function CompaniesAdmin() {
 
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground text-sm tabular-nums">
-          {fr.companies.companyCount.replace("{n}", String(rows.length))}
+          {fr.companies.companyCount.replace("{n}", String(total))}
         </p>
       </div>
 
@@ -348,6 +367,13 @@ export function CompaniesAdmin() {
           </Table>
         </div>
       )}
+
+      <ListPagination
+        page={currentPage}
+        total={total}
+        disabled={pending}
+        onPageChange={setPage}
+      />
     </div>
   );
 }

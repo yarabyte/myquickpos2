@@ -50,7 +50,9 @@ export function CompanyIdentify({
           startTransition(async () => {
             try {
               const res = await listCompaniesAction({ query: value });
-              setHits(res.map((c) => ({ id: c.id, legalName: c.legalName })));
+              setHits(
+                res.items.map((c) => ({ id: c.id, legalName: c.legalName })),
+              );
             } catch {
               setHits([]);
             }

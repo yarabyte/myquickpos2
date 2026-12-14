@@ -1,7 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  ChevronRight,
   Download,
   Pencil,
   Plus,
@@ -19,11 +22,11 @@ import {
   getCustomerAction,
   listCustomersAction,
   resolveCustomerQrAction,
-  searchCustomersAction,
   updateCustomerAction,
 } from "@/app/actions/customers";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
+import { ListPagination } from "@/components/app/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +49,11 @@ import {
 } from "@/components/ui/table";
 import { fr } from "@/i18n/fr";
 import { normalizePhone } from "@/lib/phone";
+import {
+  ADMIN_PAGE_SIZE,
+  clampPage,
+  pageOffset,
+} from "@/server/domain/pagination";
 
 const QrScanner = dynamic(
   () => import("@/components/app/qr-scanner").then((m) => m.QrScanner),
@@ -59,7 +67,21 @@ type Row = {
   lastName: string | null;
   phoneMasked: string;
   tags: string[];
+  lastVisitAt: Date | string | null;
+  loyaltyBalance: number;
+  activeVoucherCount: number;
 };
+
+const doualaDate = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Africa/Douala",
+  dateStyle: "medium",
+});
+
+function formatVisit(value: Date | string | null): string {
+  if (!value) return fr.customers.neverVisited;
+  const date = value instanceof Date ? value : new Date(value);
+  return doualaDate.format(date);
+}
 
 function mapCustomerError(reason: string): string {
   return (
@@ -96,8 +118,10 @@ function initials(row: Row): string {
 
 export function CustomersAdmin() {
   const confirm = useConfirm();
+  const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -115,21 +139,27 @@ export function CustomersAdmin() {
     phone: "",
   });
 
+  const currentPage = clampPage(page, total);
+
   const reload = useCallback(() => {
     startTransition(async () => {
       try {
         const res = await listCustomersAction({
           search: search.trim().length >= 2 ? search : undefined,
+          take: ADMIN_PAGE_SIZE,
+          skip: pageOffset(currentPage, total),
         });
         setRows(res.items);
         setTotal(res.total);
+        const nextPage = clampPage(currentPage, res.total);
+        if (nextPage !== currentPage) setPage(nextPage);
       } catch {
         toast.error(fr.common.error);
       } finally {
         setLoaded(true);
       }
     });
-  }, [search]);
+  }, [search, currentPage, total]);
 
   useEffect(() => {
     reload();
@@ -253,6 +283,7 @@ export function CustomersAdmin() {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
+              setPage(1);
             }}
             aria-label={fr.common.search}
           />
@@ -414,10 +445,19 @@ export function CustomersAdmin() {
                 </TableHead>
                 <TableHead>{fr.customers.colName}</TableHead>
                 <TableHead>{fr.customers.colPhone}</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {fr.customers.colLastVisit}
+                </TableHead>
+                <TableHead className="hidden lg:table-cell">
+                  {fr.customers.colLoyalty}
+                </TableHead>
+                <TableHead className="hidden lg:table-cell">
+                  {fr.customers.colVouchers}
+                </TableHead>
                 <TableHead className="hidden sm:table-cell">
                   {fr.customers.colTags}
                 </TableHead>
-                <TableHead className="w-[5.5rem] text-right">
+                <TableHead className="w-[7.5rem] text-right">
                   <span className="sr-only">{fr.customers.colActions}</span>
                 </TableHead>
               </TableRow>
@@ -436,11 +476,35 @@ export function CustomersAdmin() {
                       >
                         {initials(r)}
                       </span>
-                      <span className="font-medium">{displayName(r)}</span>
+                      <div className="min-w-0">
+                        <Link
+                          href={`/admin/clients/${r.id}`}
+                          className="font-medium hover:underline"
+                        >
+                          {displayName(r)}
+                        </Link>
+                        <p className="text-muted-foreground mt-0.5 text-xs md:hidden">
+                          {formatVisit(r.lastVisitAt)}
+                          {" · "}
+                          {fr.customers.colLoyalty} {r.loyaltyBalance}
+                          {" · "}
+                          {r.activeVoucherCount}{" "}
+                          {fr.customers.colVouchers.toLowerCase()}
+                        </p>
+                      </div>
                     </div>
                   </TableCell>
                   <TableCell className="tabular-nums text-sm">
                     {r.phoneMasked}
+                  </TableCell>
+                  <TableCell className="hidden text-sm tabular-nums md:table-cell">
+                    {formatVisit(r.lastVisitAt)}
+                  </TableCell>
+                  <TableCell className="hidden tabular-nums lg:table-cell">
+                    {r.loyaltyBalance}
+                  </TableCell>
+                  <TableCell className="hidden tabular-nums lg:table-cell">
+                    {r.activeVoucherCount}
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     {r.tags.length === 0 ? (
@@ -457,6 +521,20 @@ export function CustomersAdmin() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        asChild
+                      >
+                        <Link
+                          href={`/admin/clients/${r.id}`}
+                          aria-label={`${fr.customers.openDetail} ${displayName(r)}`}
+                        >
+                          <ChevronRight className="size-3.5" />
+                        </Link>
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
@@ -491,6 +569,13 @@ export function CustomersAdmin() {
           </Table>
         </div>
       )}
+
+      <ListPagination
+        page={currentPage}
+        total={total}
+        disabled={pending}
+        onPageChange={setPage}
+      />
 
       {pending && loaded ? (
         <p className="text-muted-foreground text-xs" aria-live="polite">
@@ -594,14 +679,7 @@ export function CustomersAdmin() {
                     .replace("{number}", customer.customerNumber ?? "")
                     .replace("{name}", name || "—"),
                 );
-                const hits = await searchCustomersAction({
-                  query: customer.customerNumber ?? customer.id.slice(0, 8),
-                });
-                setRows(hits.map((h) => ({ ...h, tags: [] })));
-                setTotal(hits.length);
-                if (customer.customerNumber) {
-                  setSearch(customer.customerNumber);
-                }
+                router.push(`/admin/clients/${customer.id}`);
               } catch {
                 toast.error(fr.customers.qrInvalid);
               }

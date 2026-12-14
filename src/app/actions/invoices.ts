@@ -30,6 +30,8 @@ export const listInvoicesAction = createAction({
         .enum(["ISSUED", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"])
         .optional(),
       type: z.enum(["DEPOSIT", "FINAL", "GROUPED", "CREDIT_NOTE"]).optional(),
+      search: z.string().max(80).optional(),
+      openOnly: z.boolean().optional(),
       take: z.number().int().min(1).max(100).optional(),
       skip: z.number().int().min(0).optional(),
     })
@@ -40,6 +42,8 @@ export const listInvoicesAction = createAction({
       ...(input.companyId ? { companyId: input.companyId } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.type ? { type: input.type } : {}),
+      ...(input.search ? { search: input.search } : {}),
+      ...(input.openOnly !== undefined ? { openOnly: input.openOnly } : {}),
       ...(input.take !== undefined ? { take: input.take } : {}),
       ...(input.skip !== undefined ? { skip: input.skip } : {}),
     }),

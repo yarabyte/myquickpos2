@@ -36,40 +36,53 @@ const openInvoiceInclude = {
 
 export async function listCompanies(
   db: PrismaClient,
-  input?: { query?: string },
+  input?: { query?: string; take?: number; skip?: number },
 ) {
   const q = input?.query?.trim();
-  const rows = await db.company.findMany({
-    where: {
-      deletedAt: null,
-      ...(q
-        ? {
-            OR: [
-              { legalName: { contains: q, mode: "insensitive" } },
-              { niu: { contains: q, mode: "insensitive" } },
-            ],
-          }
-        : {}),
-    },
-    orderBy: { legalName: "asc" },
-    include: { contacts: { orderBy: { isPrimary: "desc" }, take: 1 } },
-  });
-  return rows.map((c) => {
-    const primary = c.contacts[0];
-    return {
-      id: c.id,
-      legalName: c.legalName,
-      niu: c.niu,
-      address: c.address,
-      paymentTermsDays: c.paymentTermsDays,
-      creditLimit: c.creditLimit,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-      primaryContact: primary
-        ? { name: primary.name, phone: primary.phone }
-        : null,
-    };
-  });
+  const where: Prisma.CompanyWhereInput = {
+    deletedAt: null,
+    ...(q
+      ? {
+          OR: [
+            { legalName: { contains: q, mode: "insensitive" } },
+            { niu: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {}),
+  };
+  const take =
+    input?.take !== undefined
+      ? Math.min(Math.max(input.take, 1), 100)
+      : undefined;
+  const skip = input?.skip ?? 0;
+  const [rows, total] = await Promise.all([
+    db.company.findMany({
+      where,
+      orderBy: { legalName: "asc" },
+      include: { contacts: { orderBy: { isPrimary: "desc" }, take: 1 } },
+      ...(take !== undefined ? { take, skip } : {}),
+    }),
+    db.company.count({ where }),
+  ]);
+  return {
+    total,
+    items: rows.map((c) => {
+      const primary = c.contacts[0];
+      return {
+        id: c.id,
+        legalName: c.legalName,
+        niu: c.niu,
+        address: c.address,
+        paymentTermsDays: c.paymentTermsDays,
+        creditLimit: c.creditLimit,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        primaryContact: primary
+          ? { name: primary.name, phone: primary.phone }
+          : null,
+      };
+    }),
+  };
 }
 
 export async function checkCompanyCredit(
