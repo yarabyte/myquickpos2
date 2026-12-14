@@ -15,6 +15,21 @@ export default async function AdminSettingsPage() {
     where: { id: "default" },
     create: { id: "default" },
     update: {},
+    select: {
+      name: true,
+      logoUrl: true,
+      primary: true,
+      secondary: true,
+      accent: true,
+      legalName: true,
+      niu: true,
+      rccm: true,
+      address: true,
+      phone: true,
+      taxRegime: true,
+      vatRateBps: true,
+      receiptFooter: true,
+    },
   });
 
   return (

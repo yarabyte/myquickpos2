@@ -11,4 +11,16 @@ describe("démarrage production Coolify", () => {
     expect(start).toContain("node .next/standalone/server.js");
     expect(start).toContain("HOSTNAME=0.0.0.0");
   });
+
+  it("applique les migrations Prisma avant de démarrer le serveur", () => {
+    const start = readFileSync("scripts/start-prod.sh", "utf8");
+    const migrateAt = start.indexOf("prisma migrate deploy");
+    const workerAt = start.indexOf("pnpm worker &");
+
+    expect(migrateAt).toBeGreaterThanOrEqual(0);
+    expect(workerAt).toBeGreaterThan(migrateAt);
+
+    const pkg = readFileSync("package.json", "utf8");
+    expect(pkg).toContain("prisma migrate deploy");
+  });
 });
