@@ -94,4 +94,18 @@
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
   }
+
+  /* Vitrine publique : neutres clairs même si le système est en sombre. */
+  html.dark .public-home,
+  html.dark .client-app {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.141 0.005 285.823);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.141 0.005 285.823);
+    --muted: oklch(0.967 0.001 286.375);
+    --muted-foreground: oklch(0.552 0.016 285.938);
+    --border: oklch(0.92 0.004 286.32);
+    --input: oklch(0.92 0.004 286.32);
+    color-scheme: light;
+  }
 }

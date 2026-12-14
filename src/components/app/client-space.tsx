@@ -1,6 +1,7 @@
 "use client";
 
 import { Gift, LogOut, QrCode, Sparkles, Ticket, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import QRCode from "qrcode";
 import { toast } from "sonner";
@@ -28,7 +29,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { fr } from "@/i18n/fr";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +87,65 @@ function voucherStatusClass(status: string): string {
 type ClientSpaceProps = {
   /** Prefill from WhatsApp deep link `/c?p=+237…`. */
   initialPhone?: string;
+  restaurantName?: string;
+  logoUrl?: string | null;
 };
+
+function localCameroonPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("237")) {
+    return digits.slice(3);
+  }
+  return digits.replace(/^0+/, "");
+}
+
+function composeCameroonPhone(local: string): string {
+  const digits = local.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("237") && digits.length >= 12) {
+    return `+${digits}`;
+  }
+  return `+237${digits.replace(/^0+/, "")}`;
+}
+
+function AuthSteps({ step }: { step: "phone" | "otp" | "signup" }) {
+  const items = [
+    { id: "phone", label: fr.client.stepPhone },
+    { id: "otp", label: fr.client.stepOtp },
+    { id: "signup", label: fr.client.stepProfile },
+  ] as const;
+  const current = items.findIndex((item) => item.id === step);
+  return (
+    <ol className="flex items-center gap-2" aria-label={fr.client.title}>
+      {items.map((item, index) => {
+        const done = index < current;
+        const active = index === current;
+        return (
+          <li key={item.id} className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                active || done
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-background text-muted-foreground",
+              )}
+            >
+              {index + 1}
+            </span>
+            <span
+              className={cn(
+                "truncate text-xs font-medium",
+                active ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {item.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function initials(first?: string | null, last?: string | null): string {
   const a = (first ?? "").trim().charAt(0);
@@ -208,10 +266,14 @@ function LoyaltyCard({
   );
 }
 
-export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
+export function ClientSpace({
+  initialPhone = "",
+  restaurantName = "Restaurant",
+  logoUrl = null,
+}: ClientSpaceProps) {
   const confirm = useConfirm();
   const [step, setStep] = useState<Step>("boot");
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState(() => localCameroonPhone(initialPhone));
   const [code, setCode] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -371,7 +433,9 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
   function sendOtp() {
     setError(null);
     startTransition(async () => {
-      const res = await requestCustomerOtpAction({ phone });
+      const res = await requestCustomerOtpAction({
+        phone: composeCameroonPhone(phone),
+      });
       if ("status" in res && res.status === 429) {
         setError("Trop de demandes. Réessayez plus tard.");
         return;
@@ -386,7 +450,10 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
     if (pending || otpCode.length !== 6) return;
     setError(null);
     startTransition(async () => {
-      const login = await verifyCustomerLoginAction({ phone, code: otpCode });
+      const login = await verifyCustomerLoginAction({
+        phone: composeCameroonPhone(phone),
+        code: otpCode,
+      });
       if (login.ok) {
         const meRes = await getCustomerMeAction();
         if (meRes.ok) {
@@ -425,7 +492,7 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
       const day = birthDay ? Number.parseInt(birthDay, 10) : undefined;
       const month = birthMonth ? Number.parseInt(birthMonth, 10) : undefined;
       const res = await completeCustomerSignupAction({
-        phone,
+        phone: composeCameroonPhone(phone),
         code,
         firstName,
         lastName,
@@ -478,15 +545,15 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
   }
 
   const shell =
-    "mx-auto flex min-h-dvh w-full max-w-md flex-col bg-muted/30 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6";
+    "mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6";
 
   if (step === "boot") {
     return (
       <main className={shell}>
         <div className="flex flex-1 flex-col justify-center gap-4 py-12">
-          <Skeleton className="h-8 w-40" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
+          <div className="bg-primary/10 h-8 w-40 animate-pulse rounded-md" />
+          <div className="bg-background h-24 w-full animate-pulse rounded-2xl" />
+          <div className="bg-background h-24 w-full animate-pulse rounded-2xl" />
         </div>
       </main>
     );
@@ -494,7 +561,7 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
 
   if (step === "qr" && me) {
     return (
-      <main className="bg-background flex min-h-dvh flex-col items-center justify-center gap-5 px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-5 px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="space-y-1 text-center">
           <p className="text-muted-foreground text-sm">{fr.client.myNumber}</p>
           <p className="text-3xl font-semibold tracking-tight tabular-nums">
@@ -574,7 +641,7 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
 
             <Button
               type="button"
-              className="min-h-14 w-full gap-2 text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-14 w-full gap-2 text-base"
               onClick={() => {
                 setStep("qr");
               }}
@@ -1133,21 +1200,58 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
     );
   }
 
+  const authStep =
+    step === "otp" || step === "signup" || step === "phone" ? step : "phone";
+
   return (
-    <main className={cn(shell, "gap-6")}>
-      <header className="space-y-2 pt-6">
-        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-          MyQuickPOS
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">
-          {fr.client.title}
-        </h1>
-        <p className="text-muted-foreground text-sm leading-relaxed">
-          {fr.client.authSubtitle}
-        </p>
+    <main className={cn(shell, "gap-5")}>
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {logoUrl ? (
+            // Logo restaurant local /uploads, SVG possible.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={logoUrl}
+              alt=""
+              width={44}
+              height={44}
+              className="size-11 rounded-2xl object-contain"
+            />
+          ) : (
+            <span
+              className="bg-accent text-accent-foreground flex size-11 items-center justify-center rounded-2xl text-base font-semibold"
+              aria-hidden
+            >
+              {restaurantName.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <p className="truncate text-base font-semibold tracking-tight">
+            {restaurantName}
+          </p>
+        </div>
+        <Link
+          href="/"
+          className="text-muted-foreground hover:text-foreground inline-flex min-h-12 items-center text-sm underline-offset-4 hover:underline"
+        >
+          {fr.client.backHome}
+        </Link>
       </header>
 
-      <div className="border-border bg-card space-y-5 rounded-2xl border p-4 shadow-sm sm:p-5">
+      <div className="bg-primary h-1 rounded-full" aria-hidden />
+
+      <div className="space-y-3">
+        <AuthSteps step={authStep} />
+        <div className="space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">
+            {fr.client.title}
+          </h1>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {fr.client.authSubtitle}
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-background text-foreground space-y-5 rounded-3xl p-5 shadow-sm">
         {step === "phone" ? (
           <form
             className="flex flex-col gap-4"
@@ -1157,28 +1261,33 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
             }}
           >
             {initialPhone ? (
-              <p className="bg-muted/60 text-muted-foreground rounded-lg px-3 py-2 text-sm">
+              <p className="bg-secondary text-secondary-foreground rounded-xl px-3 py-2 text-sm">
                 {fr.client.deepLinkHint}
               </p>
             ) : null}
             <div className="space-y-1.5">
               <Label htmlFor="client-phone">{fr.client.phoneLabel}</Label>
-              <Input
-                id="client-phone"
-                className="min-h-12 text-base"
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                }}
-                placeholder={fr.client.phonePlaceholder}
-                inputMode="tel"
-                autoComplete="tel"
-                required
-              />
+              <div className="flex gap-2">
+                <span className="bg-secondary text-secondary-foreground flex min-h-12 items-center rounded-md px-3 text-sm font-medium tabular-nums">
+                  {fr.client.phonePrefix}
+                </span>
+                <Input
+                  id="client-phone"
+                  className="min-h-12 flex-1 text-base"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(localCameroonPhone(e.target.value));
+                  }}
+                  placeholder="6XX XX XX XX"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  required
+                />
+              </div>
             </div>
             <Button
               type="submit"
-              className="min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
               disabled={pending || phone.trim().length < 8}
             >
               {fr.client.sendOtp}
@@ -1204,7 +1313,7 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
             </div>
             <Button
               type="submit"
-              className="min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
               disabled={pending || code.length !== 6}
             >
               {fr.client.verify}
@@ -1296,7 +1405,7 @@ export function ClientSpace({ initialPhone = "" }: ClientSpaceProps) {
             />
             <Button
               type="submit"
-              className="min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
               disabled={pending}
             >
               {fr.client.continue}

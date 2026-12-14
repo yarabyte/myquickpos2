@@ -26,7 +26,7 @@ type Props = {
 export function ClientFooterNav({ active, onChange, vouchersBadge }: Props) {
   return (
     <nav
-      className="border-border bg-card/95 fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur-md"
+      className="bg-secondary/95 fixed inset-x-0 bottom-0 z-40 border-t border-border/60 backdrop-blur-md"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
       aria-label={fr.client.title}
     >
@@ -43,14 +43,19 @@ export function ClientFooterNav({ active, onChange, vouchersBadge }: Props) {
               className={cn(
                 "relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition-colors",
                 selected
-                  ? "text-primary"
+                  ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
               onClick={() => {
                 onChange(tab.id);
               }}
             >
-              <span className="relative">
+              <span
+                className={cn(
+                  "relative flex size-8 items-center justify-center rounded-full",
+                  selected && "bg-accent text-accent-foreground",
+                )}
+              >
                 <Icon
                   className={cn("size-5", selected && "stroke-[2.25]")}
                   aria-hidden

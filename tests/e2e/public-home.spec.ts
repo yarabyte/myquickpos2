@@ -21,7 +21,7 @@ test.describe("page d'accueil publique", () => {
       page.getByText("Le menu du jour sera publié ici."),
     ).toBeVisible();
 
-    await page.getByRole("link", { name: "Créer mon compte" }).click();
+    await page.getByRole("link", { name: "Créer mon compte" }).first().click();
     await expect(page).toHaveURL(/\/c(?:\?|$)/);
     await expect(page.getByLabel(/téléphone/i)).toBeVisible();
   });
