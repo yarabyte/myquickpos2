@@ -87,6 +87,21 @@ export function depositAmount(total: Money, pct: number): Money {
 }
 
 /**
+ * Live preview while typing deposit total + % in the admin form.
+ * Returns null when the inputs are incomplete or invalid.
+ */
+export function liveDepositPreview(
+  totalRaw: string,
+  pctRaw: string,
+): Money | null {
+  const total = Number.parseInt(totalRaw, 10);
+  const pct = Number.parseFloat(pctRaw.replace(",", "."));
+  if (!Number.isFinite(total) || total < 0) return null;
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return null;
+  return depositAmount(total as Money, pct);
+}
+
+/**
  * Final invoice TTC after deducting deposits already paid.
  * Returns 0 if deposits cover the total.
  */

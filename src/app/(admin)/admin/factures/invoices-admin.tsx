@@ -9,7 +9,13 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 import { v7 as uuidv7 } from "uuid";
 import { listCompaniesAction } from "@/app/actions/companies";
@@ -60,6 +66,7 @@ import {
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { liveDepositPreview } from "@/server/domain/invoice";
 import {
   ADMIN_PAGE_SIZE,
   clampPage,
@@ -152,6 +159,20 @@ export function InvoicesAdmin() {
   const [groupTo, setGroupTo] = useState("");
 
   const currentPage = clampPage(page, total);
+
+  const liveDepositAmount = useMemo(
+    () =>
+      issueOpen === "deposit"
+        ? liveDepositPreview(issueTotalTtc, issuePct)
+        : null,
+    [issueOpen, issueTotalTtc, issuePct],
+  );
+
+  const liveFinalAmount = useMemo(() => {
+    if (issueOpen !== "final") return null;
+    const total = Number.parseInt(issueTotalTtc, 10);
+    return Number.isFinite(total) && total >= 0 ? total : null;
+  }, [issueOpen, issueTotalTtc]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -676,6 +697,26 @@ export function InvoicesAdmin() {
                     }}
                   />
                 </div>
+              </div>
+            ) : null}
+            {liveDepositAmount !== null ? (
+              <div className="border-border flex items-baseline justify-between gap-3 border-t pt-3">
+                <span className="text-sm font-medium">
+                  {fr.invoices.issueDepositLive}
+                </span>
+                <span aria-live="polite">
+                  <MoneyDisplay amount={liveDepositAmount} size="lg" />
+                </span>
+              </div>
+            ) : null}
+            {liveFinalAmount !== null ? (
+              <div className="border-border flex items-baseline justify-between gap-3 border-t pt-3">
+                <span className="text-sm font-medium">
+                  {fr.invoices.issueFinalLive}
+                </span>
+                <span aria-live="polite">
+                  <MoneyDisplay amount={liveFinalAmount} size="lg" />
+                </span>
               </div>
             ) : null}
           </div>

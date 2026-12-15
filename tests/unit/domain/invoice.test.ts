@@ -3,6 +3,7 @@ import {
   agingBuckets,
   canAcceptPayment,
   depositAmount,
+  liveDepositPreview,
   finalInvoice,
   invoiceBalance,
   invoiceStatus,
@@ -98,6 +99,13 @@ describe("depositAmount / finalInvoice", () => {
   it("déduit les acomptes du solde", () => {
     expect(finalInvoice(100_000, 30_000)).toBe(70_000);
     expect(finalInvoice(100_000, 100_000)).toBe(0);
+  });
+
+  it("calcule l’acompte en live pendant la saisie", () => {
+    expect(liveDepositPreview("100000", "30")).toBe(30_000);
+    expect(liveDepositPreview("100000", "30,5")).toBe(30_500);
+    expect(liveDepositPreview("", "30")).toBeNull();
+    expect(liveDepositPreview("100000", "101")).toBeNull();
   });
 });
 

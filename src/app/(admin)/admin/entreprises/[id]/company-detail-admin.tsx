@@ -9,7 +9,6 @@ import {
   Pencil,
   Plus,
   Send,
-  Trash2,
   UserRound,
 } from "lucide-react";
 import {
@@ -34,6 +33,7 @@ import {
 } from "@/app/actions/quotes";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { MoneyDisplay } from "@/components/app/money-display";
+import { QuoteLinesEditor } from "@/components/app/quote-lines-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,12 +52,10 @@ import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
-  applyCatalogProductToLine,
   emptyQuoteLineDraft,
-  filterCatalogProducts,
+  quoteDraftTotalTtc,
   quoteLineDraftsToPayload,
   quoteLinesFromServer,
-  setQuoteLineLabel,
   type CatalogProductHit,
   type QuoteLineDraft,
 } from "@/server/domain/quote-lines";
@@ -105,7 +103,7 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
   const [quoteNotes, setQuoteNotes] = useState("");
   const [lines, setLines] = useState<QuoteLineDraft[]>([emptyQuoteLineDraft()]);
   const [catalog, setCatalog] = useState<CatalogProductHit[]>([]);
-  const [activeLineIdx, setActiveLineIdx] = useState<number | null>(null);
+  const [activeLineId, setActiveLineId] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     startTransition(async () => {
@@ -148,13 +146,15 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
     return Math.max(0, company.creditLimit - company.outstanding);
   }, [company]);
 
+  const liveQuoteTotalTtc = useMemo(() => quoteDraftTotalTtc(lines), [lines]);
+
   function resetQuoteForm() {
     setEditingQuoteId(null);
     setShowQuoteForm(false);
     setValidUntil("");
     setQuoteNotes("");
     setLines([emptyQuoteLineDraft()]);
-    setActiveLineIdx(null);
+    setActiveLineId(null);
   }
 
   function startCreateQuote() {
@@ -162,7 +162,7 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
     setValidUntil("");
     setQuoteNotes("");
     setLines([emptyQuoteLineDraft()]);
-    setActiveLineIdx(null);
+    setActiveLineId(null);
     setShowQuoteForm(true);
   }
 
@@ -187,7 +187,7 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
     setValidUntil(dateLabel(quote.validUntil));
     setQuoteNotes(quote.notes ?? "");
     setLines(quoteLinesFromServer(quote.lines));
-    setActiveLineIdx(null);
+    setActiveLineId(null);
     setShowQuoteForm(true);
   }
 
@@ -199,25 +199,6 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
         (inv.type === "FINAL" || inv.type === "GROUPED") &&
         inv.status !== "CANCELLED",
     );
-  }
-
-  function updateLine(idx: number, nextLine: QuoteLineDraft) {
-    setLines((prev) => {
-      const next = [...prev];
-      next[idx] = nextLine;
-      return next;
-    });
-  }
-
-  function pickProduct(idx: number, product: CatalogProductHit) {
-    setLines((prev) => {
-      const current = prev[idx];
-      if (!current) return prev;
-      const next = [...prev];
-      next[idx] = applyCatalogProductToLine(current, product);
-      return next;
-    });
-    setActiveLineIdx(null);
   }
 
   function saveQuoteForm() {
@@ -510,120 +491,26 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                {lines.map((line, idx) => {
-                  const suggestions =
-                    activeLineIdx === idx
-                      ? filterCatalogProducts(catalog, line.label)
-                      : [];
-                  return (
-                    <div key={idx} className="space-y-1">
-                      <div className="grid gap-2 sm:grid-cols-[1fr_5rem_8rem_auto]">
-                        <div className="relative min-w-0">
-                          <Input
-                            placeholder={fr.catalog.searchProducts}
-                            value={line.label}
-                            onChange={(e) => {
-                              updateLine(
-                                idx,
-                                setQuoteLineLabel(line, e.target.value),
-                              );
-                              setActiveLineIdx(idx);
-                            }}
-                            onFocus={() => {
-                              setActiveLineIdx(idx);
-                            }}
-                            onBlur={() => {
-                              window.setTimeout(() => {
-                                setActiveLineIdx((current) =>
-                                  current === idx ? null : current,
-                                );
-                              }, 150);
-                            }}
-                            aria-label={fr.companies.lineLabel}
-                            aria-autocomplete="list"
-                            aria-expanded={suggestions.length > 0}
-                            required
-                          />
-                          {line.productId ? (
-                            <p className="text-muted-foreground mt-1 text-[11px]">
-                              {fr.companies.fromCatalog}
-                            </p>
-                          ) : null}
-                          {suggestions.length > 0 ? (
-                            <ul
-                              className="border-border bg-card absolute z-20 mt-1 max-h-48 w-full divide-y overflow-y-auto rounded-xl border shadow-md"
-                              role="listbox"
-                              aria-label={fr.companies.pickProduct}
-                            >
-                              {suggestions.map((product) => (
-                                <li key={product.id}>
-                                  <button
-                                    type="button"
-                                    className="hover:bg-muted/50 flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition-colors"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      pickProduct(idx, product);
-                                    }}
-                                  >
-                                    <span className="min-w-0 truncate font-medium">
-                                      {product.name}
-                                    </span>
-                                    <span className="text-muted-foreground shrink-0 tabular-nums">
-                                      {formatMoney(product.priceTtc)}
-                                    </span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : activeLineIdx === idx &&
-                            line.label.trim().length >= 1 &&
-                            catalog.length > 0 &&
-                            !line.productId ? (
-                            <p className="text-muted-foreground mt-1 text-xs">
-                              {fr.companies.noCatalogProducts}
-                            </p>
-                          ) : null}
-                        </div>
-                        <Input
-                          inputMode="numeric"
-                          placeholder={fr.companies.lineQty}
-                          value={line.qty}
-                          onChange={(e) => {
-                            updateLine(idx, { ...line, qty: e.target.value });
-                          }}
-                          required
-                        />
-                        <Input
-                          inputMode="numeric"
-                          placeholder={fr.companies.lineUnitPrice}
-                          value={line.unitPrice}
-                          onChange={(e) => {
-                            updateLine(idx, {
-                              ...line,
-                              unitPrice: e.target.value,
-                            });
-                          }}
-                          required
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="text-muted-foreground hover:text-destructive"
-                          disabled={lines.length <= 1}
-                          aria-label={fr.common.delete}
-                          onClick={() => {
-                            setLines(lines.filter((_, i) => i !== idx));
-                            setActiveLineIdx(null);
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    </div>
+              <QuoteLinesEditor
+                lines={lines}
+                catalog={catalog}
+                activeLineId={activeLineId}
+                onActiveLineIdChange={setActiveLineId}
+                onActiveLineBlur={(clientId) => {
+                  setActiveLineId((current) =>
+                    current === clientId ? null : current,
                   );
-                })}
+                }}
+                onChange={setLines}
+              />
+
+              <div className="border-border flex items-baseline justify-between gap-3 border-t pt-3">
+                <span className="text-sm font-medium">
+                  {fr.companies.quoteTotalTtc}
+                </span>
+                <span aria-live="polite">
+                  <MoneyDisplay amount={liveQuoteTotalTtc} size="lg" />
+                </span>
               </div>
 
               <div className="flex flex-nowrap items-center justify-end gap-2">
