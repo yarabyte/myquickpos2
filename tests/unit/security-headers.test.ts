@@ -9,6 +9,7 @@ describe("security headers", () => {
     const csp = buildContentSecurityPolicy("abc123", { isDev: false });
     expect(csp).toContain("'nonce-abc123'");
     expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("frame-src 'self' blob:");
     expect(csp).toContain("worker-src 'self'");
     expect(csp).not.toContain("unsafe-eval");
     expect(csp).toContain("upgrade-insecure-requests");

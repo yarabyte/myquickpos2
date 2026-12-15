@@ -9,6 +9,10 @@ import {
 } from "@react-pdf/renderer";
 import type { PrismaClient } from "@prisma/client";
 import { formatMoney } from "@/lib/money";
+import {
+  invoiceAmountInWordsSentence,
+  quoteAmountInWordsSentence,
+} from "@/server/domain/amount-words-fr";
 
 function sanitizeText(value: string): string {
   return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F<>]/g, "");
@@ -46,10 +50,17 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   docTitle: {
-    fontSize: 14,
+    fontSize: 22,
     fontFamily: "Helvetica-Bold",
     textAlign: "right",
-    marginBottom: 4,
+    marginBottom: 2,
+    letterSpacing: 0.8,
+  },
+  docRef: {
+    fontSize: 11,
+    fontFamily: "Helvetica-Bold",
+    textAlign: "right",
+    marginBottom: 6,
   },
   docMeta: {
     color: "#52525b",
@@ -79,26 +90,53 @@ const styles = StyleSheet.create({
   },
   partyName: { fontSize: 11, fontFamily: "Helvetica-Bold", marginBottom: 3 },
   partyLine: { color: "#3f3f46", marginBottom: 2, fontSize: 9 },
+  table: {
+    borderWidth: 1,
+    borderColor: "#d4d4d8",
+  },
   tableHeader: {
     flexDirection: "row",
     backgroundColor: "#f4f4f5",
-    borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "#e4e4e7",
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    borderBottomColor: "#d4d4d8",
   },
   tableRow: {
     flexDirection: "row",
     borderBottomWidth: 1,
-    borderBottomColor: "#f4f4f5",
+    borderBottomColor: "#d4d4d8",
+  },
+  tableRowLast: {
+    flexDirection: "row",
+  },
+  colLabel: {
+    width: "46%",
+    borderRightWidth: 1,
+    borderRightColor: "#d4d4d8",
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
+  colQty: {
+    width: "12%",
+    textAlign: "right",
+    borderRightWidth: 1,
+    borderRightColor: "#d4d4d8",
     paddingVertical: 6,
     paddingHorizontal: 4,
   },
-  colLabel: { width: "46%" },
-  colQty: { width: "12%", textAlign: "right" },
-  colUnit: { width: "21%", textAlign: "right" },
-  colTotal: { width: "21%", textAlign: "right" },
+  colUnit: {
+    width: "21%",
+    textAlign: "right",
+    borderRightWidth: 1,
+    borderRightColor: "#d4d4d8",
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  colTotal: {
+    width: "21%",
+    textAlign: "right",
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
   headerCell: { fontFamily: "Helvetica-Bold", fontSize: 9 },
   totals: { marginTop: 12, alignItems: "flex-end" },
   totalRow: {
@@ -111,6 +149,29 @@ const styles = StyleSheet.create({
   totalValue: { width: 110, textAlign: "right" },
   totalStrong: { fontFamily: "Helvetica-Bold", fontSize: 11 },
   notes: { marginTop: 16, color: "#52525b", fontSize: 9 },
+  amountInWords: {
+    marginTop: 18,
+    fontSize: 10,
+    fontFamily: "Helvetica-Bold",
+    lineHeight: 1.4,
+  },
+  signatureBlock: {
+    marginTop: 40,
+    alignItems: "flex-end",
+  },
+  signatureLabel: {
+    fontSize: 11,
+    fontFamily: "Helvetica-Bold",
+    textAlign: "center",
+    textDecoration: "underline",
+    width: 160,
+    marginBottom: 48,
+  },
+  signatureLine: {
+    width: 160,
+    borderBottomWidth: 1,
+    borderBottomColor: "#18181b",
+  },
   footer: {
     position: "absolute",
     bottom: 24,
@@ -191,11 +252,14 @@ function mapClient(company: {
 
 function Letterhead({
   branding,
-  docTitle,
+  docKind,
+  docRef,
   metaLines,
 }: {
   branding: Branding;
-  docTitle: string;
+  /** Extra-bold document kind, e.g. DEVIS / FACTURE */
+  docKind: string;
+  docRef: string;
   metaLines: string[];
 }) {
   return React.createElement(
@@ -254,7 +318,12 @@ function Letterhead({
         React.createElement(
           Text,
           { style: styles.docTitle },
-          sanitizeText(docTitle),
+          sanitizeText(docKind),
+        ),
+        React.createElement(
+          Text,
+          { style: styles.docRef },
+          sanitizeText(docRef),
         ),
         ...metaLines.map((line, i) =>
           React.createElement(
@@ -320,9 +389,10 @@ function ClientBlock({ label, client }: { label: string; client: ClientInfo }) {
 }
 
 function LinesTable({ lines }: { lines: PdfLine[] }) {
+  const lastIndex = lines.length - 1;
   return React.createElement(
     View,
-    null,
+    { style: styles.table },
     React.createElement(
       View,
       { style: styles.tableHeader },
@@ -347,10 +417,13 @@ function LinesTable({ lines }: { lines: PdfLine[] }) {
         "Total TTC",
       ),
     ),
-    ...lines.map((line) =>
+    ...lines.map((line, index) =>
       React.createElement(
         View,
-        { key: line.id, style: styles.tableRow },
+        {
+          key: line.id,
+          style: index === lastIndex ? styles.tableRowLast : styles.tableRow,
+        },
         React.createElement(
           Text,
           { style: styles.colLabel },
@@ -421,6 +494,15 @@ function TotalsBlock({
   );
 }
 
+function SignatureBlock() {
+  return React.createElement(
+    View,
+    { style: styles.signatureBlock },
+    React.createElement(Text, { style: styles.signatureLabel }, "La Direction"),
+    React.createElement(View, { style: styles.signatureLine }),
+  );
+}
+
 function Footer({ branding }: { branding: Branding }) {
   const parts = [
     branding.legalName,
@@ -477,7 +559,8 @@ export async function buildInvoicePdfBuffer(
       { size: "A4", style: styles.page },
       React.createElement(Letterhead, {
         branding,
-        docTitle: `FACTURE ${sanitizeText(invoice.number)}`,
+        docKind: "FACTURE",
+        docRef: sanitizeText(invoice.number),
         metaLines: [
           `Émise le ${formatDateDouala(invoice.issueDate)}`,
           `Échéance ${formatDateDouala(invoice.dueDate)}`,
@@ -529,6 +612,11 @@ export async function buildInvoicePdfBuffer(
         totalVat: invoice.totalVat,
         totalTtc: invoice.totalTtc,
       }),
+      React.createElement(
+        Text,
+        { style: styles.amountInWords },
+        invoiceAmountInWordsSentence(invoice.totalTtc),
+      ),
       invoice.notes
         ? React.createElement(
             Text,
@@ -536,6 +624,7 @@ export async function buildInvoicePdfBuffer(
             `Notes : ${sanitizeText(invoice.notes)}`,
           )
         : null,
+      React.createElement(SignatureBlock),
       React.createElement(Footer, { branding }),
     ),
   );
@@ -573,7 +662,8 @@ export async function buildQuotePdfBuffer(
       { size: "A4", style: styles.page },
       React.createElement(Letterhead, {
         branding,
-        docTitle: `DEVIS ${quoteRef}`,
+        docKind: "DEVIS",
+        docRef: quoteRef,
         metaLines: [
           `Émis le ${formatDateDouala(quote.createdAt)}`,
           `Valable jusqu'au ${formatDateDouala(quote.validUntil)}`,
@@ -625,6 +715,11 @@ export async function buildQuotePdfBuffer(
         totalVat: quote.totalVat,
         totalTtc: quote.totalTtc,
       }),
+      React.createElement(
+        Text,
+        { style: styles.amountInWords },
+        quoteAmountInWordsSentence(quote.totalTtc),
+      ),
       quote.notes
         ? React.createElement(
             Text,
@@ -632,6 +727,7 @@ export async function buildQuotePdfBuffer(
             `Notes : ${sanitizeText(quote.notes)}`,
           )
         : null,
+      React.createElement(SignatureBlock),
       React.createElement(Footer, { branding }),
     ),
   );

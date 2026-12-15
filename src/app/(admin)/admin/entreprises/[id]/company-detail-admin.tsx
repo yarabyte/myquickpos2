@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Building2,
   Download,
+  Eye,
   FilePlus2,
   Pencil,
   Plus,
@@ -33,6 +34,8 @@ import {
 } from "@/app/actions/quotes";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { MoneyDisplay } from "@/components/app/money-display";
+import { PdfPreviewDialog } from "@/components/app/pdf-preview-dialog";
+import { QuoteDraftPreview } from "@/components/app/quote-draft-preview";
 import { QuoteLinesEditor } from "@/components/app/quote-lines-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +53,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
+import { downloadPdfBase64 } from "@/lib/pdf-client";
 import { cn } from "@/lib/utils";
 import {
   emptyQuoteLineDraft,
@@ -60,20 +64,13 @@ import {
   type QuoteLineDraft,
 } from "@/server/domain/quote-lines";
 
-function downloadPdfBase64(base64: string, filename: string) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+type PdfPreviewState = {
+  title: string;
+  base64: string | null;
+  filename: string | null;
+  loading: boolean;
+  error: boolean;
+};
 
 function dateLabel(v: Date | string) {
   if (typeof v === "string") return v.slice(0, 10);
@@ -104,6 +101,7 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
   const [lines, setLines] = useState<QuoteLineDraft[]>([emptyQuoteLineDraft()]);
   const [catalog, setCatalog] = useState<CatalogProductHit[]>([]);
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewState | null>(null);
 
   const reload = useCallback(() => {
     startTransition(async () => {
@@ -199,6 +197,68 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
         (inv.type === "FINAL" || inv.type === "GROUPED") &&
         inv.status !== "CANCELLED",
     );
+  }
+
+  function openQuotePdfPreview(quoteId: string) {
+    setPdfPreview({
+      title: fr.companies.previewQuote,
+      base64: null,
+      filename: null,
+      loading: true,
+      error: false,
+    });
+    startTransition(async () => {
+      try {
+        const pdf = await downloadQuotePdfAction({ quoteId });
+        setPdfPreview({
+          title: fr.companies.previewQuote,
+          base64: pdf.base64,
+          filename: pdf.filename,
+          loading: false,
+          error: false,
+        });
+      } catch {
+        setPdfPreview({
+          title: fr.companies.previewQuote,
+          base64: null,
+          filename: null,
+          loading: false,
+          error: true,
+        });
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function openInvoicePdfPreview(invoiceId: string) {
+    setPdfPreview({
+      title: fr.companies.previewInvoice,
+      base64: null,
+      filename: null,
+      loading: true,
+      error: false,
+    });
+    startTransition(async () => {
+      try {
+        const pdf = await downloadInvoicePdfAction({ invoiceId });
+        setPdfPreview({
+          title: fr.companies.previewInvoice,
+          base64: pdf.base64,
+          filename: pdf.filename,
+          loading: false,
+          error: false,
+        });
+      } catch {
+        setPdfPreview({
+          title: fr.companies.previewInvoice,
+          base64: null,
+          filename: null,
+          loading: false,
+          error: true,
+        });
+        toast.error(fr.common.error);
+      }
+    });
   }
 
   function saveQuoteForm() {
@@ -513,6 +573,15 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                 </span>
               </div>
 
+              <QuoteDraftPreview
+                companyName={company.legalName}
+                companyAddress={company.address}
+                companyNiu={company.niu}
+                validUntil={validUntil}
+                notes={quoteNotes}
+                lines={lines}
+              />
+
               <div className="flex flex-nowrap items-center justify-end gap-2">
                 <Button
                   type="button"
@@ -606,6 +675,20 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                               variant="outline"
                               className="shrink-0"
                               disabled={pending}
+                              aria-label={fr.companies.previewQuote}
+                              onClick={() => {
+                                openQuotePdfPreview(q.id);
+                              }}
+                            >
+                              <Eye className="size-3.5" aria-hidden />
+                              {fr.companies.preview}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0"
+                              disabled={pending}
                               aria-label={fr.companies.downloadQuotePdf}
                               onClick={() => {
                                 startTransition(async () => {
@@ -647,15 +730,28 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                                 className="shrink-0"
                                 disabled={pending}
                                 onClick={() => {
-                                  startTransition(async () => {
-                                    try {
-                                      await sendQuoteAction({ quoteId: q.id });
-                                      toast.success(fr.companies.sendQuote);
-                                      reload();
-                                    } catch {
-                                      toast.error(fr.common.error);
-                                    }
-                                  });
+                                  void (async () => {
+                                    const ok = await confirm({
+                                      title: fr.companies.sendConfirmTitle,
+                                      description:
+                                        fr.companies.sendConfirmDescription,
+                                      confirmLabel:
+                                        fr.companies.sendConfirmLabel,
+                                      tone: "warning",
+                                    });
+                                    if (!ok) return;
+                                    startTransition(async () => {
+                                      try {
+                                        await sendQuoteAction({
+                                          quoteId: q.id,
+                                        });
+                                        toast.success(fr.companies.sendQuote);
+                                        reload();
+                                      } catch {
+                                        toast.error(fr.common.error);
+                                      }
+                                    });
+                                  })();
                                 }}
                               >
                                 <Send className="size-3.5" aria-hidden />
@@ -755,29 +851,45 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                         <MoneyDisplay amount={inv.totalTtc} size="sm" />
                       </TableCell>
                       <TableCell className="w-[1%] whitespace-nowrap">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="shrink-0"
-                          disabled={pending}
-                          aria-label={fr.companies.downloadInvoicePdf}
-                          onClick={() => {
-                            startTransition(async () => {
-                              try {
-                                const pdf = await downloadInvoicePdfAction({
-                                  invoiceId: inv.id,
-                                });
-                                downloadPdfBase64(pdf.base64, pdf.filename);
-                              } catch {
-                                toast.error(fr.common.error);
-                              }
-                            });
-                          }}
-                        >
-                          <Download className="size-3.5" aria-hidden />
-                          PDF
-                        </Button>
+                        <div className="inline-flex flex-nowrap items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0"
+                            disabled={pending}
+                            aria-label={fr.companies.previewInvoice}
+                            onClick={() => {
+                              openInvoicePdfPreview(inv.id);
+                            }}
+                          >
+                            <Eye className="size-3.5" aria-hidden />
+                            {fr.companies.preview}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0"
+                            disabled={pending}
+                            aria-label={fr.companies.downloadInvoicePdf}
+                            onClick={() => {
+                              startTransition(async () => {
+                                try {
+                                  const pdf = await downloadInvoicePdfAction({
+                                    invoiceId: inv.id,
+                                  });
+                                  downloadPdfBase64(pdf.base64, pdf.filename);
+                                } catch {
+                                  toast.error(fr.common.error);
+                                }
+                              });
+                            }}
+                          >
+                            <Download className="size-3.5" aria-hidden />
+                            PDF
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -787,6 +899,18 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
           )}
         </TabsContent>
       </Tabs>
+
+      <PdfPreviewDialog
+        open={pdfPreview !== null}
+        onOpenChange={(open) => {
+          if (!open) setPdfPreview(null);
+        }}
+        title={pdfPreview?.title ?? fr.companies.preview}
+        base64={pdfPreview?.base64 ?? null}
+        filename={pdfPreview?.filename ?? null}
+        loading={pdfPreview?.loading ?? false}
+        error={pdfPreview?.error ?? false}
+      />
     </div>
   );
 }
