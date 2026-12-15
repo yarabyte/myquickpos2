@@ -234,3 +234,51 @@ export async function assignUsersToDevice(
 
   return { ok: true };
 }
+
+/**
+ * Permanently remove a device: invalidates auth (row deleted) and clears PIN users.
+ * Pairing history is kept with deviceId nulled.
+ */
+export async function deleteDevice(
+  db: PrismaClient,
+  input: {
+    deviceId: string;
+    actorId: string;
+    ip?: string | null;
+  },
+): Promise<{ ok: true } | { ok: false; reason: "NOT_FOUND" }> {
+  const device = await db.device.findUnique({
+    where: { id: input.deviceId },
+  });
+  if (!device) {
+    return { ok: false, reason: "NOT_FOUND" };
+  }
+
+  await audit(
+    {
+      actorId: input.actorId,
+      deviceId: device.id,
+      ip: input.ip ?? null,
+      action: "device.deleted",
+      entityType: "Device",
+      entityId: device.id,
+      before: {
+        name: device.name,
+        kind: device.kind,
+        isActive: device.isActive,
+      },
+    },
+    db,
+  );
+
+  await db.$transaction(async (tx) => {
+    await tx.devicePairing.updateMany({
+      where: { deviceId: input.deviceId },
+      data: { deviceId: null },
+    });
+    await tx.deviceUser.deleteMany({ where: { deviceId: input.deviceId } });
+    await tx.device.delete({ where: { id: input.deviceId } });
+  });
+
+  return { ok: true };
+}

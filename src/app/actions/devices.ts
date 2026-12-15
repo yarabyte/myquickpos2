@@ -6,9 +6,11 @@ import { prisma } from "@/lib/db";
 import { DEVICE_KINDS } from "@/lib/device-kind";
 import { Permission } from "@/lib/rbac";
 import { buildActionContext, getRequestIp } from "@/lib/session";
+import { revalidatePath } from "next/cache";
 import {
   completeDevicePairing,
   createDevicePairing,
+  deleteDevice,
   issuePrintAgentToken,
   renameDevice,
 } from "@/server/services/devices";
@@ -117,5 +119,24 @@ export const assignDeviceUsersAction = createAction({
       actorId: ctx.user.id,
       ip: ctx.ip,
     });
+  },
+});
+
+export const deleteDeviceAction = createAction({
+  name: "deleteDevice",
+  schema: z.object({ deviceId: z.string().min(1) }).strict(),
+  permission: Permission.DEVICE_MANAGE,
+  getContext: buildActionContext,
+  handler: async (input, ctx) => {
+    const result = await deleteDevice(prisma, {
+      deviceId: input.deviceId,
+      actorId: ctx.user.id,
+      ip: ctx.ip,
+    });
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    revalidatePath("/admin/devices");
+    return { ok: true as const };
   },
 });

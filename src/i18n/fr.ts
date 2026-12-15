@@ -702,6 +702,11 @@ export const fr = {
     printTokenHint:
       "Copiez ce jeton dans PRINT_AGENT_TOKEN et collez-le sur la caisse (affiché une seule fois). L’appairage appareil n’est pas modifié.",
     printTokenCopied: "Jeton copié",
+    deleteDevice: "Supprimer l’appareil",
+    deleteConfirmTitle: "Supprimer cet appareil ?",
+    deleteConfirmDescription:
+      "« {name} » sera retiré. Il ne pourra plus se connecter (PIN / session). Cette action est irréversible.",
+    deleteSuccess: "Appareil supprimé",
   },
   settings: {
     title: "Paramètres",

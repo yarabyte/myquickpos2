@@ -1,5 +1,6 @@
 import { Briefcase, MonitorSmartphone, Shield, Tablet } from "lucide-react";
 import { redirect } from "next/navigation";
+import { DeviceDeleteButton } from "@/components/app/device-delete-button";
 import { DeviceNameEditor } from "@/components/app/device-name-editor";
 import { DevicePairingPanel } from "@/components/app/device-pairing-panel";
 import { DevicePrintTokenButton } from "@/components/app/device-print-token-button";
@@ -123,16 +124,19 @@ export default async function DevicesPage() {
                         </p>
                       </div>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className={
-                        d.isActive
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                          : "border-border bg-muted text-muted-foreground"
-                      }
-                    >
-                      {d.isActive ? fr.devices.active : fr.devices.revoked}
-                    </Badge>
+                    <div className="flex shrink-0 flex-col items-end gap-2">
+                      <Badge
+                        variant="outline"
+                        className={
+                          d.isActive
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                            : "border-border bg-muted text-muted-foreground"
+                        }
+                      >
+                        {d.isActive ? fr.devices.active : fr.devices.revoked}
+                      </Badge>
+                      <DeviceDeleteButton deviceId={d.id} deviceName={d.name} />
+                    </div>
                   </div>
 
                   {d.isActive ? (
