@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Send,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import {
@@ -21,7 +22,13 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { listProductsAction } from "@/app/actions/catalog";
-import { addContactAction, getCompanyAction } from "@/app/actions/companies";
+import {
+  addContactAction,
+  getCompanyAction,
+  removeCompanyContactAction,
+  updateCompanyAction,
+  updateCompanyContactAction,
+} from "@/app/actions/companies";
 import {
   convertQuoteToInvoiceAction,
   downloadInvoicePdfAction,
@@ -95,6 +102,16 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
     name: "",
     phone: "",
     email: "",
+    isPrimary: false,
+  });
+  const [editingContactId, setEditingContactId] = useState<string | null>(null);
+  const [showCompanyEdit, setShowCompanyEdit] = useState(false);
+  const [companyForm, setCompanyForm] = useState({
+    legalName: "",
+    niu: "",
+    address: "",
+    paymentTermsDays: "30",
+    creditLimit: "",
   });
   const [validUntil, setValidUntil] = useState("");
   const [quoteNotes, setQuoteNotes] = useState("");
@@ -145,6 +162,97 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
   }, [company]);
 
   const liveQuoteTotalTtc = useMemo(() => quoteDraftTotalTtc(lines), [lines]);
+
+  function resetContactForm() {
+    setEditingContactId(null);
+    setContact({ name: "", phone: "", email: "", isPrimary: false });
+  }
+
+  function startEditCompany() {
+    if (!company) return;
+    setCompanyForm({
+      legalName: company.legalName,
+      niu: company.niu ?? "",
+      address: company.address ?? "",
+      paymentTermsDays: String(company.paymentTermsDays),
+      creditLimit:
+        company.creditLimit != null ? String(company.creditLimit) : "",
+    });
+    setShowCompanyEdit(true);
+  }
+
+  function startEditContact(c: {
+    id: string;
+    name: string;
+    phone: string;
+    email: string | null;
+    isPrimary: boolean;
+  }) {
+    setEditingContactId(c.id);
+    setContact({
+      name: c.name,
+      phone: c.phone,
+      email: c.email ?? "",
+      isPrimary: c.isPrimary,
+    });
+  }
+
+  function saveCompanyForm() {
+    if (!companyForm.legalName.trim()) return;
+    startTransition(async () => {
+      try {
+        await updateCompanyAction({
+          id: companyId,
+          legalName: companyForm.legalName.trim(),
+          niu: companyForm.niu.trim() ? companyForm.niu.trim() : null,
+          address: companyForm.address.trim()
+            ? companyForm.address.trim()
+            : null,
+          paymentTermsDays:
+            Number.parseInt(companyForm.paymentTermsDays, 10) || 0,
+          creditLimit: companyForm.creditLimit.trim()
+            ? Number.parseInt(companyForm.creditLimit, 10) || 0
+            : null,
+        });
+        toast.success(fr.common.save);
+        setShowCompanyEdit(false);
+        reload();
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
+  function saveContactForm() {
+    if (!contact.name.trim() || !contact.phone.trim()) return;
+    startTransition(async () => {
+      try {
+        if (editingContactId) {
+          await updateCompanyContactAction({
+            contactId: editingContactId,
+            name: contact.name.trim(),
+            phone: contact.phone.trim(),
+            email: contact.email.trim() ? contact.email.trim() : null,
+            isPrimary: contact.isPrimary,
+          });
+        } else {
+          await addContactAction({
+            companyId,
+            name: contact.name.trim(),
+            phone: contact.phone.trim(),
+            ...(contact.email.trim() ? { email: contact.email.trim() } : {}),
+            isPrimary:
+              contact.isPrimary || (company?.contacts.length ?? 0) === 0,
+          });
+        }
+        toast.success(fr.common.save);
+        resetContactForm();
+        reload();
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
 
   function resetQuoteForm() {
     setEditingQuoteId(null);
@@ -341,7 +449,122 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                 </p>
               </div>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0 self-start"
+              disabled={pending}
+              onClick={() => {
+                if (showCompanyEdit) {
+                  setShowCompanyEdit(false);
+                } else {
+                  startEditCompany();
+                }
+              }}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+              {showCompanyEdit
+                ? fr.companies.cancelEditCompany
+                : fr.companies.editCompany}
+            </Button>
           </div>
+
+          {showCompanyEdit ? (
+            <form
+              className="border-border grid gap-3 border-t p-4 sm:grid-cols-2 sm:p-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveCompanyForm();
+              }}
+            >
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="company-legalName">
+                  {fr.companies.legalName}
+                </Label>
+                <Input
+                  id="company-legalName"
+                  value={companyForm.legalName}
+                  onChange={(e) => {
+                    setCompanyForm((s) => ({
+                      ...s,
+                      legalName: e.target.value,
+                    }));
+                  }}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="company-niu">{fr.companies.niu}</Label>
+                <Input
+                  id="company-niu"
+                  value={companyForm.niu}
+                  onChange={(e) => {
+                    setCompanyForm((s) => ({ ...s, niu: e.target.value }));
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="company-address">{fr.companies.address}</Label>
+                <Input
+                  id="company-address"
+                  value={companyForm.address}
+                  onChange={(e) => {
+                    setCompanyForm((s) => ({ ...s, address: e.target.value }));
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="company-terms">
+                  {fr.companies.paymentTermsDays}
+                </Label>
+                <Input
+                  id="company-terms"
+                  inputMode="numeric"
+                  value={companyForm.paymentTermsDays}
+                  onChange={(e) => {
+                    setCompanyForm((s) => ({
+                      ...s,
+                      paymentTermsDays: e.target.value,
+                    }));
+                  }}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="company-credit">
+                  {fr.companies.creditLimit}
+                </Label>
+                <Input
+                  id="company-credit"
+                  inputMode="numeric"
+                  value={companyForm.creditLimit}
+                  onChange={(e) => {
+                    setCompanyForm((s) => ({
+                      ...s,
+                      creditLimit: e.target.value,
+                    }));
+                  }}
+                  placeholder="—"
+                />
+              </div>
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => {
+                    setShowCompanyEdit(false);
+                  }}
+                >
+                  {fr.companies.cancelEditCompany}
+                </Button>
+                <Button type="submit" disabled={pending}>
+                  {fr.companies.saveCompany}
+                </Button>
+              </div>
+            </form>
+          ) : null}
 
           <div className="border-border grid grid-cols-1 gap-px border-t bg-border sm:grid-cols-3">
             <div className="bg-card space-y-1 p-4">
@@ -425,6 +648,57 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                       {c.email ? ` · ${c.email}` : ""}
                     </p>
                   </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pending}
+                      aria-label={fr.companies.editContact}
+                      onClick={() => {
+                        startEditContact(c);
+                      }}
+                    >
+                      <Pencil className="size-3.5" aria-hidden />
+                      {fr.common.edit}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={pending}
+                      aria-label={fr.companies.deleteContact}
+                      onClick={() => {
+                        void (async () => {
+                          const ok = await confirm({
+                            title: fr.companies.deleteContactConfirmTitle,
+                            description:
+                              fr.companies.deleteContactConfirmDescription,
+                            confirmLabel: fr.common.delete,
+                            tone: "danger",
+                          });
+                          if (!ok) return;
+                          startTransition(async () => {
+                            try {
+                              await removeCompanyContactAction({
+                                contactId: c.id,
+                              });
+                              if (editingContactId === c.id) {
+                                resetContactForm();
+                              }
+                              toast.success(fr.common.save);
+                              reload();
+                            } catch {
+                              toast.error(fr.common.error);
+                            }
+                          });
+                        })();
+                      }}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -434,28 +708,13 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
             className="border-border bg-muted/20 grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-4"
             onSubmit={(e) => {
               e.preventDefault();
-              startTransition(async () => {
-                try {
-                  await addContactAction({
-                    companyId,
-                    name: contact.name.trim(),
-                    phone: contact.phone.trim(),
-                    ...(contact.email.trim()
-                      ? { email: contact.email.trim() }
-                      : {}),
-                    isPrimary: company.contacts.length === 0,
-                  });
-                  toast.success(fr.common.save);
-                  setContact({ name: "", phone: "", email: "" });
-                  reload();
-                } catch {
-                  toast.error(fr.common.error);
-                }
-              });
+              saveContactForm();
             }}
           >
             <p className="text-muted-foreground text-sm font-medium sm:col-span-2 lg:col-span-4">
-              {fr.companies.addContact}
+              {editingContactId
+                ? fr.companies.editContact
+                : fr.companies.addContact}
             </p>
             <div className="space-y-1.5">
               <Label htmlFor="contact-name">{fr.companies.contactName}</Label>
@@ -490,11 +749,44 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                 }}
               />
             </div>
-            <div className="flex items-end">
-              <Button type="submit" className="w-full" disabled={pending}>
-                <Plus className="size-4" aria-hidden />
-                {fr.common.add}
-              </Button>
+            <div className="flex flex-col justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={contact.isPrimary}
+                  onChange={(e) => {
+                    setContact((s) => ({
+                      ...s,
+                      isPrimary: e.target.checked,
+                    }));
+                  }}
+                />
+                {fr.companies.setPrimaryContact}
+              </label>
+              <div className="flex gap-2">
+                {editingContactId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="flex-1"
+                    disabled={pending}
+                    onClick={resetContactForm}
+                  >
+                    {fr.common.cancel}
+                  </Button>
+                ) : null}
+                <Button type="submit" className="flex-1" disabled={pending}>
+                  {editingContactId ? (
+                    fr.companies.saveContact
+                  ) : (
+                    <>
+                      <Plus className="size-4" aria-hidden />
+                      {fr.common.add}
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </form>
         </TabsContent>

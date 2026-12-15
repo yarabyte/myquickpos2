@@ -48,7 +48,7 @@ export function PdfPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(90vh,920px)] w-full max-w-4xl flex-col gap-3 p-4 sm:p-6">
+      <DialogContent className="flex h-[min(96vh,1100px)] w-[min(96vw,1200px)] max-w-[min(96vw,1200px)] flex-col gap-3 p-3 sm:max-w-[min(96vw,1200px)] sm:p-4">
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -56,7 +56,7 @@ export function PdfPreviewDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="border-border bg-muted/30 min-h-0 flex-1 overflow-hidden rounded-xl border">
+        <div className="border-border bg-muted/30 min-h-0 flex-1 overflow-hidden rounded-lg border">
           {loading || (!error && !objectUrl) ? (
             <div className="flex h-full flex-col gap-3 p-6">
               <Skeleton className="h-8 w-1/3" />
@@ -70,8 +70,8 @@ export function PdfPreviewDialog({
           ) : (
             <iframe
               title={title}
-              src={objectUrl}
-              className="h-full min-h-[60vh] w-full bg-white"
+              src={`${objectUrl}#view=FitH`}
+              className="h-full min-h-[70vh] w-full bg-white"
             />
           )}
         </div>
