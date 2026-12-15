@@ -183,6 +183,49 @@ export function reminderSchedule(
   return unique.map((days) => new Date(dueDate.getTime() + days * MS_PER_DAY));
 }
 
+export type InvoiceDashboardSummary = {
+  outstanding: Money;
+  openCount: number;
+  /** Not yet due (aging bucket current). */
+  pendingCount: number;
+  pendingAmount: Money;
+  /** Past due (all overdue aging buckets). */
+  overdueCount: number;
+  overdueAmount: Money;
+  aging: Record<AgingBucket, Money>;
+};
+
+/** Aggregate open-invoice aging into dashboard KPIs. */
+export function summarizeInvoiceDashboard(
+  entries: readonly AgingEntry[],
+  totalsByBucket: Readonly<Record<AgingBucket, number>>,
+): InvoiceDashboardSummary {
+  const aging: Record<AgingBucket, Money> = {
+    current: totalsByBucket.current as Money,
+    "0-30": totalsByBucket["0-30"] as Money,
+    "31-60": totalsByBucket["31-60"] as Money,
+    ">60": totalsByBucket[">60"] as Money,
+  };
+  const overdueAmount = (aging["0-30"] +
+    aging["31-60"] +
+    aging[">60"]) as Money;
+  let overdueCount = 0;
+  let pendingCount = 0;
+  for (const entry of entries) {
+    if (entry.bucket === "current") pendingCount += 1;
+    else overdueCount += 1;
+  }
+  return {
+    outstanding: (aging.current + overdueAmount) as Money,
+    openCount: entries.length,
+    pendingCount,
+    pendingAmount: aging.current,
+    overdueCount,
+    overdueAmount,
+    aging,
+  };
+}
+
 /** Whether a new payment amount is allowed given remaining balance. */
 export function canAcceptPayment(
   invoice: Pick<InvoiceLike, "totalTtc" | "status">,

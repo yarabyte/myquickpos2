@@ -46,6 +46,13 @@ import { QuoteDraftPreview } from "@/components/app/quote-draft-preview";
 import { QuoteLinesEditor } from "@/components/app/quote-lines-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -119,6 +126,7 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
   const [catalog, setCatalog] = useState<CatalogProductHit[]>([]);
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
   const [pdfPreview, setPdfPreview] = useState<PdfPreviewState | null>(null);
+  const [draftPreviewOpen, setDraftPreviewOpen] = useState(false);
 
   const reload = useCallback(() => {
     startTransition(async () => {
@@ -865,15 +873,6 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                 </span>
               </div>
 
-              <QuoteDraftPreview
-                companyName={company.legalName}
-                companyAddress={company.address}
-                companyNiu={company.niu}
-                validUntil={validUntil}
-                notes={quoteNotes}
-                lines={lines}
-              />
-
               <div className="flex flex-nowrap items-center justify-end gap-2">
                 <Button
                   type="button"
@@ -882,6 +881,17 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
                   onClick={resetQuoteForm}
                 >
                   {fr.companies.cancelEditQuote}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => {
+                    setDraftPreviewOpen(true);
+                  }}
+                >
+                  <Eye className="size-4" aria-hidden />
+                  {fr.companies.preview}
                 </Button>
                 <Button
                   type="button"
@@ -1191,6 +1201,27 @@ export function CompanyDetailAdmin({ companyId }: { companyId: string }) {
           )}
         </TabsContent>
       </Tabs>
+
+      <Dialog open={draftPreviewOpen} onOpenChange={setDraftPreviewOpen}>
+        <DialogContent className="flex max-h-[min(92vh,900px)] w-[min(96vw,720px)] max-w-[min(96vw,720px)] flex-col gap-3 overflow-hidden p-4 sm:max-w-[min(96vw,720px)] sm:p-5">
+          <DialogHeader className="shrink-0 pr-8">
+            <DialogTitle>{fr.companies.quoteDraftPreview}</DialogTitle>
+            <DialogDescription className="sr-only">
+              {fr.companies.quoteDraftPreview}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <QuoteDraftPreview
+              companyName={company.legalName}
+              companyAddress={company.address}
+              companyNiu={company.niu}
+              validUntil={validUntil}
+              notes={quoteNotes}
+              lines={lines}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <PdfPreviewDialog
         open={pdfPreview !== null}

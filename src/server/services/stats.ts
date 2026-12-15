@@ -1,6 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 import type { Money } from "@/lib/money";
 import { hourInDouala } from "@/server/domain/douala-hour";
+import type { AgingBucket } from "@/server/domain/invoice";
+import { summarizeInvoiceDashboard } from "@/server/domain/invoice";
+import { getAgingReport } from "@/server/services/invoices";
 import { withStatsCache } from "@/server/services/stats-cache";
 
 export type PeriodInput = {
@@ -54,6 +57,11 @@ export type DashboardStats = {
   companies: {
     outstanding: Money;
     overdueCount: number;
+    overdueAmount: Money;
+    pendingCount: number;
+    pendingAmount: Money;
+    openCount: number;
+    aging: Record<AgingBucket, Money>;
   };
 };
 
@@ -228,22 +236,11 @@ async function buildDashboardStats(
   `;
   const vs = voucherStats[0];
 
-  const companyRows = await db.$queryRaw<
-    Array<{ outstanding: bigint | number; overdue: bigint | number }>
-  >`
-    SELECT
-      COALESCE(SUM(
-        GREATEST(0, i."totalTtc"
-          - COALESCE((SELECT SUM(p.amount) FROM "InvoicePayment" p WHERE p."invoiceId" = i.id), 0)
-          - COALESCE((SELECT SUM(c."totalTtc") FROM "Invoice" c WHERE c."creditsInvoiceId" = i.id AND c.type = 'CREDIT_NOTE'), 0)
-        )
-      ), 0) AS outstanding,
-      COUNT(*) FILTER (WHERE i.status = 'OVERDUE')::int AS overdue
-    FROM "Invoice" i
-    WHERE i.type IN ('DEPOSIT', 'FINAL', 'GROUPED')
-      AND i.status IN ('ISSUED', 'PARTIALLY_PAID', 'OVERDUE')
-  `;
-  const co = companyRows[0];
+  const agingReport = await getAgingReport(db);
+  const invoiceSummary = summarizeInvoiceDashboard(
+    agingReport.entries,
+    agingReport.totalsByBucket,
+  );
 
   return {
     revenue: {
@@ -287,8 +284,13 @@ async function buildDashboardStats(
       prepaidOutstanding: Number(vs?.prepaid ?? 0) as Money,
     },
     companies: {
-      outstanding: Number(co?.outstanding ?? 0) as Money,
-      overdueCount: Number(co?.overdue ?? 0),
+      outstanding: invoiceSummary.outstanding,
+      overdueCount: invoiceSummary.overdueCount,
+      overdueAmount: invoiceSummary.overdueAmount,
+      pendingCount: invoiceSummary.pendingCount,
+      pendingAmount: invoiceSummary.pendingAmount,
+      openCount: invoiceSummary.openCount,
+      aging: invoiceSummary.aging,
     },
   };
 }
@@ -330,6 +332,14 @@ export function statsToCsv(stats: DashboardStats): string {
     `loyalty,prepaidOutstanding,${stats.loyalty.prepaidOutstanding}`,
     `companies,outstanding,${stats.companies.outstanding}`,
     `companies,overdueCount,${stats.companies.overdueCount}`,
+    `companies,overdueAmount,${stats.companies.overdueAmount}`,
+    `companies,pendingCount,${stats.companies.pendingCount}`,
+    `companies,pendingAmount,${stats.companies.pendingAmount}`,
+    `companies,openCount,${stats.companies.openCount}`,
+    `companies,agingCurrent,${stats.companies.aging.current}`,
+    `companies,aging0_30,${stats.companies.aging["0-30"]}`,
+    `companies,aging31_60,${stats.companies.aging["31-60"]}`,
+    `companies,agingOver60,${stats.companies.aging[">60"]}`,
   ];
   return lines.join("\n");
 }

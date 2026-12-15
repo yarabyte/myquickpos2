@@ -5,6 +5,7 @@ import {
   Banknote,
   ChevronDown,
   Download,
+  Eye,
   FileText,
   Plus,
   Search,
@@ -29,6 +30,7 @@ import {
 } from "@/app/actions/invoices";
 import { ListPagination } from "@/components/app/list-pagination";
 import { MoneyDisplay } from "@/components/app/money-display";
+import { PdfPreviewDialog } from "@/components/app/pdf-preview-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,6 +67,7 @@ import {
 } from "@/components/ui/table";
 import { fr } from "@/i18n/fr";
 import { formatMoney } from "@/lib/money";
+import { downloadPdfBase64 } from "@/lib/pdf-client";
 import { cn } from "@/lib/utils";
 import { liveDepositPreview } from "@/server/domain/invoice";
 import {
@@ -81,6 +84,14 @@ type PaymentMethod = "CASH" | "ORANGE_MONEY" | "MTN_MOMO" | "CARD";
 type StatusFilter = "all" | "open" | "OVERDUE" | "PAID";
 type IssueMode = "deposit" | "final" | "grouped";
 
+type PdfPreviewState = {
+  title: string;
+  base64: string | null;
+  filename: string | null;
+  loading: boolean;
+  error: boolean;
+};
+
 const dateFmt = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Africa/Douala",
   day: "2-digit",
@@ -92,21 +103,6 @@ function dateLabel(v: Date | string) {
   const d = typeof v === "string" ? new Date(v) : v;
   if (Number.isNaN(d.getTime())) return "—";
   return dateFmt.format(d);
-}
-
-function downloadPdfBase64(base64: string, filename: string) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 function statusBadgeClass(status: InvoiceStatus): string {
@@ -157,8 +153,40 @@ export function InvoicesAdmin() {
   const [depositIds, setDepositIds] = useState("");
   const [groupFrom, setGroupFrom] = useState("");
   const [groupTo, setGroupTo] = useState("");
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewState | null>(null);
 
   const currentPage = clampPage(page, total);
+
+  function openInvoicePdfPreview(invoiceId: string) {
+    setPdfPreview({
+      title: fr.companies.previewInvoice,
+      base64: null,
+      filename: null,
+      loading: true,
+      error: false,
+    });
+    startTransition(async () => {
+      try {
+        const pdf = await downloadInvoicePdfAction({ invoiceId });
+        setPdfPreview({
+          title: fr.companies.previewInvoice,
+          base64: pdf.base64,
+          filename: pdf.filename,
+          loading: false,
+          error: false,
+        });
+      } catch {
+        setPdfPreview({
+          title: fr.companies.previewInvoice,
+          base64: null,
+          filename: null,
+          loading: false,
+          error: true,
+        });
+        toast.error(fr.common.error);
+      }
+    });
+  }
 
   const liveDepositAmount = useMemo(
     () =>
@@ -453,6 +481,20 @@ export function InvoicesAdmin() {
                           variant="outline"
                           className="shrink-0"
                           disabled={pending}
+                          aria-label={fr.companies.previewInvoice}
+                          onClick={() => {
+                            openInvoicePdfPreview(inv.id);
+                          }}
+                        >
+                          <Eye className="size-3.5" aria-hidden />
+                          {fr.companies.preview}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          disabled={pending}
                           aria-label={fr.invoices.downloadPdf}
                           onClick={() => {
                             startTransition(async () => {
@@ -468,7 +510,7 @@ export function InvoicesAdmin() {
                           }}
                         >
                           <Download className="size-3.5" aria-hidden />
-                          {fr.invoices.downloadPdf}
+                          PDF
                         </Button>
                         {canCollect(inv) ? (
                           <Button
@@ -772,6 +814,18 @@ export function InvoicesAdmin() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PdfPreviewDialog
+        open={pdfPreview !== null}
+        onOpenChange={(open) => {
+          if (!open) setPdfPreview(null);
+        }}
+        title={pdfPreview?.title ?? fr.companies.preview}
+        base64={pdfPreview?.base64 ?? null}
+        filename={pdfPreview?.filename ?? null}
+        loading={pdfPreview?.loading ?? false}
+        error={pdfPreview?.error ?? false}
+      />
     </div>
   );
 }

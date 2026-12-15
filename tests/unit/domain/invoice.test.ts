@@ -8,6 +8,7 @@ import {
   invoiceBalance,
   invoiceStatus,
   reminderSchedule,
+  summarizeInvoiceDashboard,
 } from "@/server/domain/invoice";
 
 const due = new Date("2027-01-15T12:00:00.000Z");
@@ -196,6 +197,63 @@ describe("reminderSchedule", () => {
   it("déduplique et trie les offsets", () => {
     const dates = reminderSchedule(due, [15, 0, 7, 0]);
     expect(dates).toHaveLength(3);
+  });
+});
+
+describe("summarizeInvoiceDashboard", () => {
+  it("agrège encours, en attente et impayés", () => {
+    const summary = summarizeInvoiceDashboard(
+      [
+        {
+          invoiceId: "1",
+          companyId: "c",
+          balance: 8_000,
+          dueDate: due,
+          bucket: "current",
+        },
+        {
+          invoiceId: "2",
+          companyId: "c",
+          balance: 10_000,
+          dueDate: due,
+          bucket: "0-30",
+        },
+        {
+          invoiceId: "3",
+          companyId: "c",
+          balance: 15_000,
+          dueDate: due,
+          bucket: "31-60",
+        },
+        {
+          invoiceId: "4",
+          companyId: "c",
+          balance: 30_000,
+          dueDate: due,
+          bucket: ">60",
+        },
+      ],
+      {
+        current: 8_000,
+        "0-30": 10_000,
+        "31-60": 15_000,
+        ">60": 30_000,
+      },
+    );
+    expect(summary).toEqual({
+      outstanding: 63_000,
+      openCount: 4,
+      pendingCount: 1,
+      pendingAmount: 8_000,
+      overdueCount: 3,
+      overdueAmount: 55_000,
+      aging: {
+        current: 8_000,
+        "0-30": 10_000,
+        "31-60": 15_000,
+        ">60": 30_000,
+      },
+    });
   });
 });
 

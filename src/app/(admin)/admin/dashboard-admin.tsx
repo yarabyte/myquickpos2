@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -193,20 +194,123 @@ export function DashboardAdmin() {
               value={stats.loyalty.vouchersActive}
             />
             <StatCard
-              title={fr.dashboard.companiesOutstanding}
-              value={formatMoney(stats.companies.outstanding)}
-              {...(stats.companies.overdueCount > 0
-                ? {
-                    description: fr.dashboard.overdueCount.replace(
-                      "{n}",
-                      String(stats.companies.overdueCount),
-                    ),
-                  }
+              title={fr.dashboard.invoicesOverdue}
+              value={formatMoney(stats.companies.overdueAmount)}
+              {...(stats.companies.overdueAmount > 0
+                ? { className: "border-destructive/30" }
                 : {})}
+              description={fr.dashboard.invoicesOverdueHint.replace(
+                "{n}",
+                String(stats.companies.overdueCount),
+              )}
             />
           </>
         ) : null}
       </div>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">
+            {fr.dashboard.invoicesSection}
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" asChild>
+              <Link href="/admin/impayes">
+                {fr.dashboard.invoicesViewAging}
+              </Link>
+            </Button>
+            <Button type="button" variant="outline" size="sm" asChild>
+              <Link href="/admin/factures">{fr.dashboard.invoicesViewAll}</Link>
+            </Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {loading ? (
+            <>
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+            </>
+          ) : stats ? (
+            <>
+              <StatCard
+                title={fr.dashboard.companiesOutstanding}
+                value={formatMoney(stats.companies.outstanding)}
+                description={fr.dashboard.invoicesOpenHint.replace(
+                  "{n}",
+                  String(stats.companies.openCount),
+                )}
+              />
+              <StatCard
+                title={fr.dashboard.invoicesPending}
+                value={formatMoney(stats.companies.pendingAmount)}
+                description={fr.dashboard.invoicesPendingHint.replace(
+                  "{n}",
+                  String(stats.companies.pendingCount),
+                )}
+              />
+              <StatCard
+                title={fr.dashboard.invoicesOverdue}
+                value={formatMoney(stats.companies.overdueAmount)}
+                {...(stats.companies.overdueAmount > 0
+                  ? { className: "border-destructive/30" }
+                  : {})}
+                description={fr.dashboard.invoicesOverdueHint.replace(
+                  "{n}",
+                  String(stats.companies.overdueCount),
+                )}
+              />
+            </>
+          ) : null}
+        </div>
+        <div className="border-border bg-card rounded-xl border p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-medium">
+            {fr.dashboard.invoicesAging}
+          </h3>
+          {loading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : stats ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {(
+                [
+                  {
+                    key: "current" as const,
+                    label: fr.dashboard.invoicesAgingCurrent,
+                    tone: "border-border bg-muted/30",
+                  },
+                  {
+                    key: "0-30" as const,
+                    label: fr.dashboard.invoicesAging0_30,
+                    tone: "border-amber-500/25 bg-amber-500/5",
+                  },
+                  {
+                    key: "31-60" as const,
+                    label: fr.dashboard.invoicesAging31_60,
+                    tone: "border-orange-500/25 bg-orange-500/5",
+                  },
+                  {
+                    key: ">60" as const,
+                    label: fr.dashboard.invoicesAgingOver60,
+                    tone: "border-destructive/25 bg-destructive/5",
+                  },
+                ] as const
+              ).map((bucket) => (
+                <div
+                  key={bucket.key}
+                  className={cn("rounded-lg border px-3 py-2.5", bucket.tone)}
+                >
+                  <p className="text-muted-foreground text-xs">
+                    {bucket.label}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums">
+                    {formatMoney(stats.companies.aging[bucket.key])}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="border-border bg-card space-y-3 rounded-xl border p-4 shadow-sm">
