@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createAction } from "@/lib/action";
 import { prisma } from "@/lib/db";
@@ -7,6 +8,7 @@ import { Permission, Role } from "@/lib/rbac";
 import { buildActionContext } from "@/lib/session";
 import {
   createStaffUser,
+  deleteStaffUser,
   listStaffUsers,
   setStaffPin,
   unlockStaffUser,
@@ -102,6 +104,23 @@ export const setUserPinAction = createAction({
       actorId: ctx.user.id,
       actorRole: ctx.user.role,
     }),
+});
+
+export const deleteUserAction = createAction({
+  name: "deleteUser",
+  permission: Permission.USER_MANAGE,
+  schema: z.object({ userId: z.string().min(1) }).strict(),
+  getContext: buildActionContext,
+  handler: async (input, ctx) => {
+    const result = await deleteStaffUser(prisma, {
+      userId: input.userId,
+      actorId: ctx.user.id,
+      actorRole: ctx.user.role,
+      ip: ctx.ip,
+    });
+    revalidatePath("/admin/users");
+    return result;
+  },
 });
 
 export const unlockUserAction = createAction({

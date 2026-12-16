@@ -577,6 +577,7 @@ export const fr = {
       "device.users_assigned": "Utilisateurs appareil assignés",
       "user.created": "Utilisateur créé",
       "user.updated": "Utilisateur modifié",
+      "user.deleted": "Utilisateur supprimé",
       "user.pin_set": "PIN utilisateur défini",
       "user.unlocked": "Utilisateur déverrouillé",
       "setup.completed": "Installation terminée",
@@ -638,6 +639,11 @@ export const fr = {
     deactivateTitle: "Désactiver {name} ?",
     deactivateDescription:
       "Cette personne ne pourra plus se connecter tant que le compte n’est pas réactivé.",
+    delete: "Supprimer",
+    deleteTitle: "Supprimer {name} ?",
+    deleteDescription:
+      "Le compte sera retiré. La personne ne pourra plus se connecter. Les tickets déjà enregistrés sont conservés.",
+    deleted: "Utilisateur supprimé",
     save: "Enregistrer",
     created: "Utilisateur créé",
     updated: "Utilisateur mis à jour",
@@ -658,6 +664,7 @@ export const fr = {
     errorPhone: "Téléphone invalide ou déjà utilisé",
     errorLastAdmin: "Impossible : dernier administrateur actif",
     errorSelf: "Vous ne pouvez pas vous désactiver",
+    errorDeleteSelf: "Vous ne pouvez pas supprimer votre propre compte",
     errorForbidden: "Rôle non autorisé pour votre compte",
     errorPin: "PIN invalide (4 chiffres)",
     edit: "Modifier",

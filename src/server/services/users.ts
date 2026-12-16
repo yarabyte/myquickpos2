@@ -1,4 +1,5 @@
 import type { PrismaClient, Role as PrismaRole } from "@prisma/client";
+import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/phone";
 import { phoneFieldsForUser } from "@/lib/user-phone";
 import { Role, type Role as AppRole } from "@/lib/rbac";
@@ -27,6 +28,37 @@ export function canAssignRole(
     return targetRole !== Role.ADMIN;
   }
   return false;
+}
+
+export type StaffDeleteBlock =
+  "FORBIDDEN_ROLE" | "CANNOT_DELETE_SELF" | "LAST_ADMIN";
+
+/** Why a staff delete must be refused, or null when allowed. */
+export function staffDeleteBlockReason(input: {
+  actorId: string;
+  actorRole: AppRole;
+  targetId: string;
+  targetRole: AppRole;
+  targetIsActive: boolean;
+  otherActiveAdmins: number;
+}): StaffDeleteBlock | null {
+  if (input.actorRole !== Role.ADMIN && input.targetRole === Role.ADMIN) {
+    return "FORBIDDEN_ROLE";
+  }
+  if (!canAssignRole(input.actorRole, input.targetRole)) {
+    return "FORBIDDEN_ROLE";
+  }
+  if (input.actorId === input.targetId) {
+    return "CANNOT_DELETE_SELF";
+  }
+  if (
+    input.targetRole === Role.ADMIN &&
+    input.targetIsActive &&
+    input.otherActiveAdmins === 0
+  ) {
+    return "LAST_ADMIN";
+  }
+  return null;
 }
 
 export async function listStaffUsers(db: PrismaClient) {
@@ -300,4 +332,88 @@ export async function unlockStaffUser(
     data: { failedPinCount: 0, lockedUntil: null },
     select: { id: true, lockedUntil: true, failedPinCount: true },
   });
+}
+
+/**
+ * Logical delete: hide the account, revoke sessions and PIN access,
+ * free the phone so it can be reused. Tickets keep the user id.
+ */
+export async function deleteStaffUser(
+  db: PrismaClient,
+  input: {
+    userId: string;
+    actorId: string;
+    actorRole: AppRole;
+    ip?: string | null;
+  },
+) {
+  const target = await db.user.findFirst({
+    where: { id: input.userId, deletedAt: null },
+  });
+  if (!target || !isStaffRole(target.role)) {
+    throw new Error("NOT_FOUND");
+  }
+
+  const otherActiveAdmins =
+    target.role === Role.ADMIN
+      ? await db.user.count({
+          where: {
+            role: Role.ADMIN,
+            isActive: true,
+            deletedAt: null,
+            id: { not: target.id },
+          },
+        })
+      : 0;
+
+  const block = staffDeleteBlockReason({
+    actorId: input.actorId,
+    actorRole: input.actorRole,
+    targetId: target.id,
+    targetRole: target.role as AppRole,
+    targetIsActive: target.isActive,
+    otherActiveAdmins,
+  });
+  if (block) {
+    throw new Error(block);
+  }
+
+  const tombstone = `deleted:${target.id}`;
+
+  await audit(
+    {
+      actorId: input.actorId,
+      ip: input.ip ?? null,
+      action: "user.deleted",
+      entityType: "User",
+      entityId: target.id,
+      before: {
+        firstName: target.firstName,
+        lastName: target.lastName,
+        role: target.role,
+        isActive: target.isActive,
+      },
+    },
+    db,
+  );
+
+  await db.$transaction(async (tx) => {
+    await tx.session.deleteMany({ where: { userId: target.id } });
+    await tx.deviceUser.deleteMany({ where: { userId: target.id } });
+    await tx.recoveryCode.deleteMany({ where: { userId: target.id } });
+    await tx.user.update({
+      where: { id: target.id },
+      data: {
+        ...phoneFieldsForUser(tombstone),
+        email: null,
+        isActive: false,
+        pinHash: null,
+        failedPinCount: 0,
+        lockedUntil: null,
+        deletedAt: new Date(),
+      },
+    });
+  });
+
+  return { ok: true as const };
 }

@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Trash2,
   UserCheck,
   UserCog,
   UserMinus,
@@ -22,6 +23,7 @@ import {
 import { toast } from "sonner";
 import {
   createUserAction,
+  deleteUserAction,
   listUsersAction,
   setUserPinAction,
   unlockUserAction,
@@ -115,6 +117,7 @@ function mapError(err: unknown): string {
     return fr.users.errorPhone;
   }
   if (msg.includes("LAST_ADMIN")) return fr.users.errorLastAdmin;
+  if (msg.includes("CANNOT_DELETE_SELF")) return fr.users.errorDeleteSelf;
   if (msg.includes("CANNOT_DISABLE_SELF")) return fr.users.errorSelf;
   if (msg.includes("FORBIDDEN_ROLE")) return fr.users.errorForbidden;
   if (msg.includes("INVALID_PIN")) return fr.users.errorPin;
@@ -213,6 +216,28 @@ export function UsersAdmin({
   function openPin(u: UserRow) {
     setPinUser(u);
     setPinValue("");
+  }
+
+  async function removeUser(u: UserRow) {
+    const ok = await confirm({
+      title: fr.users.deleteTitle.replace(
+        "{name}",
+        `${u.firstName} ${u.lastName}`,
+      ),
+      description: fr.users.deleteDescription,
+      confirmLabel: fr.users.delete,
+      tone: "danger",
+    });
+    if (!ok) return;
+    startTransition(async () => {
+      try {
+        await deleteUserAction({ userId: u.id });
+        toast.success(fr.users.deleted);
+        reload();
+      } catch (err) {
+        toast.error(mapError(err));
+      }
+    });
   }
 
   async function toggleActive(u: UserRow) {
@@ -660,6 +685,16 @@ export function UsersAdmin({
                                   {fr.users.activate}
                                 </>
                               )}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              disabled={u.id === actorId}
+                              onClick={() => {
+                                void removeUser(u);
+                              }}
+                            >
+                              <Trash2 className="size-4" aria-hidden />
+                              {fr.users.delete}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
