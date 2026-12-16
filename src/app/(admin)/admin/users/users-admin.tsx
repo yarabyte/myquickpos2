@@ -66,8 +66,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fr } from "@/i18n/fr";
+import { maskPhoneDisplay, normalizePhone } from "@/lib/phone";
 import { Role, type Role as AppRole } from "@/lib/rbac";
-import { maskPhoneDisplay } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 type UserRow = Awaited<ReturnType<typeof listUsersAction>>[number];
@@ -112,16 +112,34 @@ function isLocked(u: UserRow): boolean {
 }
 
 function mapError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes("PHONE") || msg.includes("INVALID_PHONE")) {
-    return fr.users.errorPhone;
+  const msg =
+    typeof err === "string"
+      ? err
+      : err instanceof Error
+        ? err.message
+        : String(err);
+  if (msg.includes("INVALID_PHONE")) return fr.users.errorPhoneInvalid;
+  if (msg.includes("PHONE_TAKEN") || msg.includes("PHONE")) {
+    return fr.users.errorPhoneTaken;
   }
   if (msg.includes("LAST_ADMIN")) return fr.users.errorLastAdmin;
   if (msg.includes("CANNOT_DELETE_SELF")) return fr.users.errorDeleteSelf;
   if (msg.includes("CANNOT_DISABLE_SELF")) return fr.users.errorSelf;
   if (msg.includes("FORBIDDEN_ROLE")) return fr.users.errorForbidden;
   if (msg.includes("INVALID_PIN")) return fr.users.errorPin;
+  if (msg.includes("BAD_REQUEST")) return fr.users.errorInvalid;
+  if (msg.includes("NOT_FOUND")) return fr.users.errorNotFound;
+  if (msg.includes("UNAUTHORIZED")) return fr.users.errorSession;
+  if (msg.includes("FORBIDDEN")) return fr.users.errorDenied;
   return fr.common.error;
+}
+
+function isActionFailure(
+  result: unknown,
+): result is { ok: false; reason: string } {
+  if (typeof result !== "object" || result === null) return false;
+  if (!("ok" in result) || !("reason" in result)) return false;
+  return result.ok === false && typeof result.reason === "string";
 }
 
 function assignableRoles(actorRole: AppRole): AppRole[] {
@@ -231,7 +249,11 @@ export function UsersAdmin({
     if (!ok) return;
     startTransition(async () => {
       try {
-        await deleteUserAction({ userId: u.id });
+        const result = await deleteUserAction({ userId: u.id });
+        if (isActionFailure(result)) {
+          toast.error(mapError(result.reason));
+          return;
+        }
         toast.success(fr.users.deleted);
         reload();
       } catch (err) {
@@ -255,10 +277,14 @@ export function UsersAdmin({
     }
     startTransition(async () => {
       try {
-        await updateUserAction({
+        const result = await updateUserAction({
           userId: u.id,
           isActive: !u.isActive,
         });
+        if (isActionFailure(result)) {
+          toast.error(mapError(result.reason));
+          return;
+        }
         toast.success(fr.users.updated);
         reload();
       } catch (err) {
@@ -330,14 +356,34 @@ export function UsersAdmin({
           onSubmit={(e) => {
             e.preventDefault();
             startTransition(async () => {
+              const firstName = form.firstName.trim();
+              const lastName = form.lastName.trim();
+              const phone = normalizePhone(form.phone.trim());
+              const pin = form.pin.trim();
+              if (!firstName || !lastName) {
+                toast.error(fr.users.errorInvalid);
+                return;
+              }
+              if (!phone) {
+                toast.error(fr.users.errorPhoneInvalid);
+                return;
+              }
+              if (pin && !/^\d{4}$/.test(pin)) {
+                toast.error(fr.users.errorPin);
+                return;
+              }
               try {
-                await createUserAction({
-                  firstName: form.firstName.trim(),
-                  lastName: form.lastName.trim(),
-                  phone: form.phone.trim(),
+                const result = await createUserAction({
+                  firstName,
+                  lastName,
+                  phone,
                   role: form.role,
-                  ...(form.pin.trim() ? { pin: form.pin.trim() } : {}),
+                  ...(pin ? { pin } : {}),
                 });
+                if (isActionFailure(result)) {
+                  toast.error(mapError(result.reason));
+                  return;
+                }
                 toast.success(fr.users.created);
                 setForm({
                   firstName: "",
@@ -398,6 +444,9 @@ export function UsersAdmin({
                 setForm((s) => ({ ...s, phone: e.target.value }));
               }}
             />
+            <p className="text-muted-foreground text-xs">
+              {fr.users.phoneHint}
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label>{fr.users.role}</Label>
@@ -654,7 +703,13 @@ export function UsersAdmin({
                                 onClick={() => {
                                   startTransition(async () => {
                                     try {
-                                      await unlockUserAction({ userId: u.id });
+                                      const result = await unlockUserAction({
+                                        userId: u.id,
+                                      });
+                                      if (isActionFailure(result)) {
+                                        toast.error(mapError(result.reason));
+                                        return;
+                                      }
                                       toast.success(fr.users.unlocked);
                                       reload();
                                     } catch (err) {
@@ -793,15 +848,30 @@ export function UsersAdmin({
               disabled={pending || !editUser || !editForm.phone.trim()}
               onClick={() => {
                 if (!editUser) return;
+                const phone = normalizePhone(editForm.phone.trim());
+                if (
+                  !phone ||
+                  !editForm.firstName.trim() ||
+                  !editForm.lastName.trim()
+                ) {
+                  toast.error(
+                    phone ? fr.users.errorInvalid : fr.users.errorPhoneInvalid,
+                  );
+                  return;
+                }
                 startTransition(async () => {
                   try {
-                    await updateUserAction({
+                    const result = await updateUserAction({
                       userId: editUser.id,
                       firstName: editForm.firstName.trim(),
                       lastName: editForm.lastName.trim(),
-                      phone: editForm.phone.trim(),
+                      phone,
                       role: editForm.role,
                     });
+                    if (isActionFailure(result)) {
+                      toast.error(mapError(result.reason));
+                      return;
+                    }
                     toast.success(fr.users.updated);
                     setEditUser(null);
                     reload();
@@ -867,10 +937,14 @@ export function UsersAdmin({
                 if (!pinUser) return;
                 startTransition(async () => {
                   try {
-                    await setUserPinAction({
+                    const result = await setUserPinAction({
                       userId: pinUser.id,
                       pin: pinValue,
                     });
+                    if (isActionFailure(result)) {
+                      toast.error(mapError(result.reason));
+                      return;
+                    }
                     toast.success(fr.users.pinSaved);
                     setPinUser(null);
                     setPinValue("");

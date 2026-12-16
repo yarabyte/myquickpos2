@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import type { AuthUser, Permission } from "@/lib/rbac";
@@ -31,6 +32,12 @@ type ActionOptions<TSchema extends z.ZodType, TResult> = {
   auditAction?: string;
   handler: (input: z.infer<TSchema>, ctx: ActionContext) => Promise<TResult>;
   getContext: () => Promise<ActionContext | null>;
+  /**
+   * Production flight responses omit Error.message. Return a value here
+   * so the client can show a stable reason instead of a generic failure.
+   * Undefined rethrows. Audit runs only after a successful handler.
+   */
+  recover?: (error: unknown) => TResult | undefined;
 };
 
 export function createAction<TSchema extends z.ZodType, TResult>(
@@ -43,30 +50,39 @@ export function createAction<TSchema extends z.ZodType, TResult>(
   };
 
   async function action(raw: unknown): Promise<TResult> {
-    const parsed = options.schema.safeParse(raw);
-    if (!parsed.success) {
-      throw new Error("BAD_REQUEST");
+    try {
+      const parsed = options.schema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error("BAD_REQUEST");
+      }
+
+      const ctx = await options.getContext();
+      if (!ctx) {
+        throw new Error("UNAUTHORIZED");
+      }
+
+      requirePermission(ctx.user, options.permission);
+
+      const result = await options.handler(parsed.data, ctx);
+
+      if (options.auditAction) {
+        await audit({
+          actorId: ctx.user.id,
+          deviceId: ctx.deviceId,
+          ip: ctx.ip,
+          action: options.auditAction,
+        });
+      }
+
+      return result;
+    } catch (err) {
+      unstable_rethrow(err);
+      const recovered = options.recover?.(err);
+      if (recovered !== undefined) {
+        return recovered;
+      }
+      throw err;
     }
-
-    const ctx = await options.getContext();
-    if (!ctx) {
-      throw new Error("UNAUTHORIZED");
-    }
-
-    requirePermission(ctx.user, options.permission);
-
-    const result = await options.handler(parsed.data, ctx);
-
-    if (options.auditAction) {
-      await audit({
-        actorId: ctx.user.id,
-        deviceId: ctx.deviceId,
-        ip: ctx.ip,
-        action: options.auditAction,
-      });
-    }
-
-    return result;
   }
 
   actionRegistry.push({ meta, handler: action });
