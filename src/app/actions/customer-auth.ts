@@ -1,9 +1,9 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
-import { getEnv } from "@/lib/env";
 import { normalizePhone } from "@/lib/phone";
 import { rateLimit } from "@/lib/rate-limit";
 import {
@@ -12,7 +12,7 @@ import {
   getRequestIp,
   getSessionUser,
 } from "@/lib/session";
-import { signCustomerQr } from "@/server/domain/customer-qr";
+import { loadSignedInCustomer } from "@/server/services/customer-me";
 import {
   OtpRateLimitError,
   requestOtp,
@@ -211,34 +211,15 @@ export async function activateCustomerByLinkAction(raw: unknown) {
     entityType: "Customer",
     entityId: consumed.customerId,
   });
-  return { ok: true as const };
+  redirect("/c");
 }
 
 export async function getCustomerMeAction() {
-  const user = await getSessionUser();
-  if (!user || user.role !== "CUSTOMER") {
-    return { ok: false as const, reason: "UNAUTHORIZED" as const };
-  }
-  const customer = await prisma.customer.findFirst({
-    where: { userId: user.id, anonymizedAt: null },
-  });
+  const customer = await loadSignedInCustomer();
   if (!customer) {
     return { ok: false as const, reason: "UNAUTHORIZED" as const };
   }
-  return {
-    ok: true as const,
-    customer: {
-      id: customer.id,
-      customerNumber: customer.customerNumber,
-      firstName: customer.firstName,
-      lastName: customer.lastName,
-      birthDay: customer.birthDay,
-      birthMonth: customer.birthMonth,
-      loyaltyConsent: Boolean(customer.loyaltyConsentAt),
-      marketingConsent: Boolean(customer.marketingConsentAt),
-      qrToken: signCustomerQr(customer.id, getEnv().AUTH_SECRET),
-    },
-  };
+  return { ok: true as const, customer };
 }
 
 export async function updateMyProfileAction(raw: unknown) {

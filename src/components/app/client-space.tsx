@@ -31,20 +31,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fr } from "@/i18n/fr";
 import { cn } from "@/lib/utils";
+import type { SignedInCustomer } from "@/server/services/customer-me";
 
 type Step = "boot" | "phone" | "otp" | "signup" | "home" | "qr";
 
-type Me = {
-  id: string;
-  customerNumber: string | null;
-  firstName: string | null;
-  lastName: string | null;
-  birthDay: number | null;
-  birthMonth: number | null;
-  loyaltyConsent: boolean;
-  marketingConsent: boolean;
-  qrToken: string;
-};
+type Me = SignedInCustomer;
 
 type VoucherRow = {
   id: string;
@@ -89,7 +80,18 @@ type ClientSpaceProps = {
   initialPhone?: string;
   restaurantName?: string;
   logoUrl?: string | null;
+  /** Already known on the server, so /c skips the boot spinner. */
+  initialCustomer?: Me | null;
 };
+
+function profileFromCustomer(customer: Me | null) {
+  return {
+    firstName: customer?.firstName ?? "",
+    lastName: customer?.lastName ?? "",
+    birthDay: customer?.birthDay ? String(customer.birthDay) : "",
+    birthMonth: customer?.birthMonth ? String(customer.birthMonth) : "",
+  };
+}
 
 function localCameroonPhone(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -270,9 +272,10 @@ export function ClientSpace({
   initialPhone = "",
   restaurantName = "Restaurant",
   logoUrl = null,
+  initialCustomer = null,
 }: ClientSpaceProps) {
   const confirm = useConfirm();
-  const [step, setStep] = useState<Step>("boot");
+  const [step, setStep] = useState<Step>(initialCustomer ? "home" : "boot");
   const [phone, setPhone] = useState(() => localCameroonPhone(initialPhone));
   const [code, setCode] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -281,7 +284,7 @@ export function ClientSpace({
   const [birthMonth, setBirthMonth] = useState("");
   const [loyaltyConsent, setLoyaltyConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
-  const [me, setMe] = useState<Me | null>(null);
+  const [me, setMe] = useState<Me | null>(initialCustomer);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -296,12 +299,9 @@ export function ClientSpace({
   );
   const [voucherQrId, setVoucherQrId] = useState<string | null>(null);
   const [voucherQrUrl, setVoucherQrUrl] = useState<string | null>(null);
-  const [profileForm, setProfileForm] = useState({
-    firstName: "",
-    lastName: "",
-    birthDay: "",
-    birthMonth: "",
-  });
+  const [profileForm, setProfileForm] = useState(() =>
+    profileFromCustomer(initialCustomer),
+  );
   const [giftPhone, setGiftPhone] = useState("");
   const [giftName, setGiftName] = useState("");
   const [giftMessage, setGiftMessage] = useState("");
@@ -350,6 +350,10 @@ export function ClientSpace({
   }
 
   useEffect(() => {
+    if (initialCustomer) {
+      loadLoyalty();
+      return;
+    }
     startTransition(async () => {
       const res = await getCustomerMeAction();
       if (res.ok) {
@@ -361,7 +365,7 @@ export function ClientSpace({
       }
       setStep("phone");
     });
-  }, []);
+  }, [initialCustomer]);
 
   const voucherQrRow = useMemo(() => {
     if (!voucherQrId) return null;

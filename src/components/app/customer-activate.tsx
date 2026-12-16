@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   activateCustomerByLinkAction,
@@ -11,6 +11,20 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fr } from "@/i18n/fr";
 
+type ActivationResult = Awaited<
+  ReturnType<typeof activateCustomerByLinkAction>
+>;
+
+const activationInflight = new Map<string, Promise<ActivationResult>>();
+
+function startActivation(token: string): Promise<ActivationResult> {
+  const existing = activationInflight.get(token);
+  if (existing) return existing;
+  const pending = activateCustomerByLinkAction({ token });
+  activationInflight.set(token, pending);
+  return pending;
+}
+
 export function CustomerActivate({ token }: { token: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -19,39 +33,25 @@ export function CustomerActivate({ token }: { token: string }) {
     let cancelled = false;
 
     async function openSpace() {
-      const existing = await getCustomerMeAction();
-      if (cancelled) return;
-      if (existing.ok) {
-        router.replace("/c");
-        return;
-      }
-
       try {
-        const res = await activateCustomerByLinkAction({ token });
-        if (cancelled) return;
-        if (res.ok) {
-          router.replace("/c");
-          return;
-        }
-        const me = await getCustomerMeAction();
-        if (cancelled) return;
-        if (me.ok) {
-          router.replace("/c");
-          return;
+        const res = await startActivation(token);
+        if (cancelled || !res) return;
+        if (res.reason === "INVALID") {
+          const me = await getCustomerMeAction();
+          if (cancelled) return;
+          if (me.ok) {
+            router.replace("/c");
+            return;
+          }
         }
         setError(
           res.reason === "RATE_LIMIT"
             ? fr.client.activateRateLimit
             : fr.client.activateInvalid,
         );
-      } catch {
+      } catch (error) {
+        unstable_rethrow(error);
         if (cancelled) return;
-        const me = await getCustomerMeAction();
-        if (cancelled) return;
-        if (me.ok) {
-          router.replace("/c");
-          return;
-        }
         setError(fr.client.activateInvalid);
       }
     }

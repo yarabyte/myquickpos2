@@ -1,3 +1,4 @@
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/rate-limit", () => ({
@@ -31,14 +32,14 @@ describe("activateCustomerByLinkAction", () => {
     vi.mocked(rateLimit).mockResolvedValue(undefined);
   });
 
-  it("ouvre une session client quand le lien est valide", async () => {
+  it("ouvre une session client et envoie vers l’espace", async () => {
     vi.mocked(consumeCustomerActivationToken).mockResolvedValue({
       customerId: "cust-1",
       userId: "user-1",
     });
     await expect(
       activateCustomerByLinkAction({ token: TOKEN }),
-    ).resolves.toEqual({ ok: true });
+    ).rejects.toSatisfy(isRedirectError);
     expect(rateLimit).toHaveBeenCalledWith(
       "customer-activate:1.2.3.4",
       20,
