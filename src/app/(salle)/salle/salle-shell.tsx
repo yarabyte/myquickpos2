@@ -26,6 +26,7 @@ import { useConfirm } from "@/components/app/confirm-dialog";
 import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
 import { CustomerIdentify } from "@/components/app/customer-identify";
 import { VoucherValidatePanel } from "@/components/app/voucher-validate-panel";
+import { LanHubSettings } from "@/components/app/lan-hub-settings";
 import { OfflineRuntime } from "@/components/app/offline-runtime";
 import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PinPad } from "@/components/app/pin-pad";
@@ -51,6 +52,23 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { playOrderSentSound } from "@/lib/ui-sound";
+import {
+  hasTabletHub,
+  hubOrderToPos,
+  LanHubError,
+  listTabletHubOrders,
+  pushSalleDraft,
+  rememberRelayActor,
+  replayDevice,
+  saveLanActor,
+  sendHubOrder,
+} from "@/lib/lan-relay";
+import {
+  isNetworkFailure,
+  performSalleSend,
+  type HubOrder,
+  type SalleDraft,
+} from "@/lib/lan-relay-logic";
 import { cn } from "@/lib/utils";
 import { fr } from "@/i18n/fr";
 import type { Money } from "@/lib/money";
@@ -172,6 +190,34 @@ function partyChoicesFromOrders(
     });
 }
 
+function salleDraft(
+  source: PosOrder,
+  coversFallback: number,
+): SalleDraft | null {
+  const lines: SalleDraft["lines"] = [];
+  for (const line of source.lines) {
+    if (line.status === "VOIDED") continue;
+    if (!line.productId) return null;
+    lines.push({ lineId: line.id, productId: line.productId, qty: line.qty });
+  }
+  return {
+    orderId: source.id,
+    tableId: source.tableId,
+    outlet: source.outlet ?? "SALLE",
+    covers: source.covers ?? coversFallback,
+    lines,
+    ...(source.partyLabel ? { partyLabel: source.partyLabel } : {}),
+  };
+}
+
+function hubFailureToast(error: unknown) {
+  toast.error(
+    error instanceof LanHubError && error.reason === "NOT_CONFIGURED"
+      ? fr.lan.notConfigured
+      : fr.lan.hubUnreachable,
+  );
+}
+
 export function SalleShell({
   restaurantName,
   tables,
@@ -195,6 +241,23 @@ export function SalleShell({
     null,
   );
   const [partyChoices, setPartyChoices] = useState<PartyChoice[]>([]);
+  const [partyFromHub, setPartyFromHub] = useState(false);
+  const hubCacheRef = useRef<HubOrder[]>([]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    void rememberRelayActor();
+    const tick = () => {
+      void replayDevice("tablet");
+    };
+    tick();
+    const timer = window.setInterval(tick, 20_000);
+    window.addEventListener("online", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", tick);
+    };
+  }, [unlocked]);
   const [floorStatuses, setFloorStatuses] = useState<
     Record<string, FloorTableStatus>
   >(() =>
@@ -494,6 +557,9 @@ export function SalleShell({
         return;
       }
       setWaiterName(result.firstName);
+      if (result.deviceId) {
+        void saveLanActor(result.userId, result.deviceId);
+      }
       setUnlocked(true);
       setPin("");
     });
@@ -559,6 +625,51 @@ export function SalleShell({
     ? ` · ${effectivePartyLabel(order?.partyLabel)}`
     : "";
 
+  function openHubParty(hubOrder: HubOrder, partyCount: number) {
+    const pos = hubOrderToPos(hubOrder);
+    setSelectedTableId(pos.tableId);
+    setPartiesOnTable(partyCount);
+    setOrder(pos);
+    setCovers(pos.covers ?? 1);
+    if (pos.tableId) {
+      setFloorStatuses((prev) => ({
+        ...prev,
+        [pos.tableId as string]:
+          pos.status === "SENT" ? "AT_CASHIER" : "OCCUPIED",
+      }));
+    }
+    setPartyPickerTableId(null);
+    setPartyChoices([]);
+    setPartyFromHub(false);
+  }
+
+  async function createPartyOffline(
+    tableId: string,
+    partyCovers: number,
+    partyCount: number,
+  ) {
+    const table = tables.find((t) => t.id === tableId);
+    const hub = await pushSalleDraft({
+      orderId: uuidv7(),
+      tableId,
+      outlet: "SALLE",
+      covers: partyCovers,
+      lines: [],
+    });
+    const pos = hubOrderToPos(hub);
+    setSelectedTableId(tableId);
+    setPartiesOnTable(partyCount);
+    setOrder({
+      ...pos,
+      ...(table ? { tableNumber: table.number } : {}),
+    });
+    setCovers(partyCovers);
+    setFloorStatuses((prev) => ({ ...prev, [tableId]: "OCCUPIED" }));
+    setPartyPickerTableId(null);
+    setPartyChoices([]);
+    setPartyFromHub(false);
+  }
+
   function createPartyOnTable(
     tableId: string,
     partyCovers: number,
@@ -574,11 +685,22 @@ export function SalleShell({
           covers: partyCovers,
         });
         openCreatedOrder(created, tableId, partyCount);
-      } catch {
-        toast.error(fr.common.error);
-        setSelectedTableId(null);
-        setOrder(null);
-        setPartyPickerTableId(null);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          toast.error(fr.common.error);
+          setSelectedTableId(null);
+          setOrder(null);
+          setPartyPickerTableId(null);
+          return;
+        }
+        try {
+          await createPartyOffline(tableId, partyCovers, partyCount);
+        } catch (hubError) {
+          hubFailureToast(hubError);
+          setSelectedTableId(null);
+          setOrder(null);
+          setPartyPickerTableId(null);
+        }
       }
     });
   }
@@ -604,8 +726,37 @@ export function SalleShell({
         }
         setPartyPickerTableId(tableId);
         setPartyChoices(choices);
-      } catch {
-        toast.error(fr.common.error);
+        setPartyFromHub(false);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          toast.error(fr.common.error);
+          return;
+        }
+        try {
+          const hubOrders = await listTabletHubOrders();
+          hubCacheRef.current = hubOrders;
+          const choices = hubOrders
+            .filter(
+              (order) => order.tableId === tableId && order.status !== "PAID",
+            )
+            .map((order) => ({
+              id: order.id,
+              partyLabel: effectivePartyLabel(order.partyLabel),
+              covers: order.covers,
+              totalTtc: order.totalTtc as Money,
+              status: order.status,
+              billRequested: false,
+            }));
+          if (choices.length === 0) {
+            toast.error(fr.lan.hubUnreachable);
+            return;
+          }
+          setPartyFromHub(true);
+          setPartyPickerTableId(tableId);
+          setPartyChoices(choices);
+        } catch (hubError) {
+          hubFailureToast(hubError);
+        }
       }
     });
   }
@@ -632,16 +783,58 @@ export function SalleShell({
           if (only) resumeParty(only, 1);
           return;
         }
+        setPartyFromHub(false);
         setPartyPickerTableId(tableId);
         setPartyChoices(partyChoicesFromOrders(openOrders, tableId));
-      } catch {
-        toast.error(fr.common.error);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          toast.error(fr.common.error);
+          return;
+        }
+        try {
+          const hubOrders = await listTabletHubOrders();
+          hubCacheRef.current = hubOrders;
+          const parties = hubOrders.filter(
+            (order) => order.tableId === tableId && order.status !== "PAID",
+          );
+          if (parties.length === 0) {
+            await createPartyOffline(tableId, defaultCovers, 1);
+            return;
+          }
+          if (parties.length === 1 && parties[0]) {
+            openHubParty(parties[0], 1);
+            return;
+          }
+          setPartyFromHub(true);
+          setPartyPickerTableId(tableId);
+          setPartyChoices(
+            parties.map((order) => ({
+              id: order.id,
+              partyLabel: effectivePartyLabel(order.partyLabel),
+              covers: order.covers,
+              totalTtc: order.totalTtc as Money,
+              status: order.status,
+              billRequested: false,
+            })),
+          );
+        } catch (hubError) {
+          hubFailureToast(hubError);
+        }
       }
     });
   }
 
   function pickExistingParty(orderId: string) {
     const count = Math.max(partyChoices.length, 2);
+    if (partyFromHub) {
+      const found = hubCacheRef.current.find((order) => order.id === orderId);
+      if (!found) {
+        toast.error(fr.common.error);
+        return;
+      }
+      openHubParty(found, count);
+      return;
+    }
     startTransition(async () => {
       try {
         const openOrders = await listOpenOrdersAction({});
@@ -680,6 +873,17 @@ export function SalleShell({
     };
   }
 
+  async function mirrorHub(next: PosOrder, previous: PosOrder) {
+    try {
+      const draft = salleDraft(next, next.covers ?? covers);
+      if (!draft) throw new LanHubError("NOT_CONFIGURED");
+      setOrder(hubOrderToPos(await pushSalleDraft(draft)));
+    } catch (error) {
+      setOrder(previous);
+      hubFailureToast(error);
+    }
+  }
+
   function addProduct(product: PosProduct) {
     if (!order) return;
 
@@ -695,13 +899,41 @@ export function SalleShell({
       return;
     }
 
+    const base = order;
+    const offline =
+      base.hub === true ||
+      (typeof navigator !== "undefined" && navigator.onLine === false);
+    const draftLine = {
+      id: uuidv7(),
+      productId: product.id,
+      qty: 1,
+      name: product.name,
+      unitPrice: product.priceTtc as Money,
+      lineTotal: product.priceTtc as Money,
+      status: "DRAFT" as const,
+    };
+    const hubNext: PosOrder = {
+      ...base,
+      hub: true,
+      totalTtc: (base.totalTtc + product.priceTtc) as Money,
+      lines: [...base.lines, draftLine],
+    };
+
+    if (offline) {
+      setOrder(hubNext);
+      startTransition(async () => {
+        await mirrorHub(hubNext, base);
+      });
+      return;
+    }
+
     startTransition(async () => {
       try {
         const line = await addOrderLineAction({
-          orderId: order.id,
+          orderId: base.id,
           productId: product.id,
           qty: 1,
-          expectedVersion: order.version,
+          expectedVersion: base.version,
         });
         const lineTotal = line.qty * line.unitPrice;
         setOrder((prev) => {
@@ -727,8 +959,13 @@ export function SalleShell({
         if (typeof navigator !== "undefined" && navigator.vibrate) {
           navigator.vibrate(10);
         }
-      } catch {
-        toast.error(fr.common.error);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          toast.error(fr.common.error);
+          return;
+        }
+        setOrder(hubNext);
+        await mirrorHub(hubNext, base);
       }
     });
   }
@@ -756,8 +993,15 @@ export function SalleShell({
     };
     optimistic.totalTtc = orderLinesTotal(optimistic.lines);
     setOrder(optimistic);
+    const offline =
+      previous.hub === true ||
+      (typeof navigator !== "undefined" && navigator.onLine === false);
 
     startTransition(async () => {
+      if (offline) {
+        await mirrorHub({ ...optimistic, hub: true }, previous);
+        return;
+      }
       try {
         await updateLineQtyAction({
           orderId: previous.id,
@@ -768,9 +1012,13 @@ export function SalleShell({
         if (typeof navigator !== "undefined" && navigator.vibrate) {
           navigator.vibrate(8);
         }
-      } catch {
-        setOrder(previous);
-        toast.error(fr.common.error);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          setOrder(previous);
+          toast.error(fr.common.error);
+          return;
+        }
+        await mirrorHub({ ...optimistic, hub: true }, previous);
       }
     });
   }
@@ -785,50 +1033,92 @@ export function SalleShell({
     };
     optimistic.totalTtc = orderLinesTotal(optimistic.lines);
     setOrder(optimistic);
+    const offline =
+      previous.hub === true ||
+      (typeof navigator !== "undefined" && navigator.onLine === false);
 
     startTransition(async () => {
+      if (offline) {
+        await mirrorHub({ ...optimistic, hub: true }, previous);
+        return;
+      }
       try {
         await removeDraftLineAction({
           orderId: previous.id,
           lineId,
           expectedVersion: previous.version,
         });
-      } catch {
-        setOrder(previous);
-        toast.error(fr.common.error);
+      } catch (error) {
+        if (!isNetworkFailure(error)) {
+          setOrder(previous);
+          toast.error(fr.common.error);
+          return;
+        }
+        await mirrorHub({ ...optimistic, hub: true }, previous);
       }
     });
   }
 
   function sendOrder() {
     if (!order) return;
-    const wasRecall = order.status === "SENT";
+    const snapshot = order;
+    const wasRecall = snapshot.status === "SENT";
     const draftCount = draftItemCount;
+    const forceHub =
+      snapshot.hub === true ||
+      (typeof navigator !== "undefined" && navigator.onLine === false);
     startTransition(async () => {
-      try {
-        await sendOrderAction({
-          orderId: order.id,
-          expectedVersion: order.version,
-        });
-        playOrderSentSound();
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-          navigator.vibrate([20, 40, 20]);
-        }
-        const tableId = order.tableId;
-        setOrder((prev) => (prev ? promoteDraftsLocally(prev) : prev));
-        setTicketOpen(false);
-        setPostSendOpen(true);
-        if (tableId) {
-          setFloorStatuses((prev) => ({ ...prev, [tableId]: "AT_CASHIER" }));
-        }
-        toast.success(
-          wasRecall
+      const result = await performSalleSend({
+        forceHub,
+        hubReady: await hasTabletHub(),
+        sendToServer: async () => {
+          await sendOrderAction({
+            orderId: snapshot.id,
+            expectedVersion: snapshot.version,
+          });
+        },
+        sendToHub: async () => {
+          const draft = salleDraft(snapshot, snapshot.covers ?? covers);
+          if (!draft) throw new LanHubError("NOT_CONFIGURED");
+          await pushSalleDraft(draft);
+          await sendHubOrder(snapshot.id);
+        },
+      });
+      if (!result.ok) {
+        toast.error(
+          result.reason === "NOT_CONFIGURED"
+            ? fr.lan.notConfigured
+            : result.reason === "UNREACHABLE"
+              ? fr.lan.hubUnreachable
+              : fr.common.error,
+        );
+        return;
+      }
+      playOrderSentSound();
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate([20, 40, 20]);
+      }
+      const tableId = snapshot.tableId;
+      setOrder((prev) =>
+        prev
+          ? {
+              ...promoteDraftsLocally(prev),
+              ...(result.via === "hub" ? { hub: true } : {}),
+            }
+          : prev,
+      );
+      setTicketOpen(false);
+      setPostSendOpen(true);
+      if (tableId) {
+        setFloorStatuses((prev) => ({ ...prev, [tableId]: "AT_CASHIER" }));
+      }
+      toast.success(
+        result.via === "hub"
+          ? fr.lan.sentOffline
+          : wasRecall
             ? fr.salle.articlesResent.replace("{n}", String(draftCount))
             : fr.salle.orderSent,
-        );
-      } catch {
-        toast.error(fr.common.error);
-      }
+      );
     });
   }
 
@@ -875,7 +1165,34 @@ export function SalleShell({
           setSelectedTableId(null);
           setOrder(null);
           void refreshFloorStatuses();
-        } catch {
+        } catch (error) {
+          if (needsSend && isNetworkFailure(error)) {
+            const fallback = await performSalleSend({
+              forceHub: true,
+              hubReady: await hasTabletHub(),
+              sendToServer: async () => undefined,
+              sendToHub: async () => {
+                const draft = salleDraft(snapshot, snapshot.covers ?? covers);
+                if (!draft) throw new LanHubError("NOT_CONFIGURED");
+                await pushSalleDraft(draft);
+                await sendHubOrder(snapshot.id);
+              },
+            });
+            if (fallback.ok) {
+              toast.success(fr.lan.sentOffline);
+              setPostSendOpen(false);
+              setTicketOpen(false);
+              setSelectedTableId(null);
+              setOrder(null);
+              return;
+            }
+            toast.error(
+              fallback.reason === "NOT_CONFIGURED"
+                ? fr.lan.notConfigured
+                : fr.lan.hubUnreachable,
+            );
+            return;
+          }
           toast.error(fr.common.error);
         }
       });
@@ -1031,6 +1348,7 @@ export function SalleShell({
       <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
         <h1 className="text-2xl font-semibold">{restaurantName}</h1>
         <OfflineRuntime pathLabel={fr.salle.title} className="mb-2" />
+        <LanHubSettings mode="salle" />
         <p className="text-muted-foreground text-sm">{fr.login.pinTitle}</p>
         <PinPad
           value={pin}
@@ -1053,6 +1371,7 @@ export function SalleShell({
           </div>
           <div className="flex items-center gap-2">
             <OfflineRuntime pathLabel={fr.salle.title} />
+            <LanHubSettings mode="salle" />
             <Button
               type="button"
               variant="outline"

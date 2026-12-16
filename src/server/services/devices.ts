@@ -140,6 +140,46 @@ export async function issuePrintAgentToken(
   return { ok: true, printToken };
 }
 
+/**
+ * Two one-time relay tokens. They are not stored: copy them into the
+ * print-agent environment and into the cashier screen.
+ */
+export async function issueLanHubTokens(
+  db: PrismaClient,
+  input: {
+    deviceId: string;
+    actorId: string;
+    ip?: string | null;
+  },
+): Promise<
+  | { ok: true; cashierToken: string; tabletToken: string }
+  | { ok: false; reason: "NOT_FOUND" }
+> {
+  const device = await db.device.findFirst({
+    where: { id: input.deviceId, isActive: true, kind: "POS" },
+  });
+  if (!device) {
+    return { ok: false, reason: "NOT_FOUND" };
+  }
+  const cashierToken = generateOpaqueToken(32);
+  let tabletToken = generateOpaqueToken(32);
+  while (tabletToken === cashierToken) {
+    tabletToken = generateOpaqueToken(32);
+  }
+  await audit(
+    {
+      actorId: input.actorId,
+      deviceId: device.id,
+      ip: input.ip ?? null,
+      action: "device.lan_tokens_issued",
+      entityType: "Device",
+      entityId: device.id,
+    },
+    db,
+  );
+  return { ok: true, cashierToken, tabletToken };
+}
+
 export async function renameDevice(
   db: PrismaClient,
   input: {

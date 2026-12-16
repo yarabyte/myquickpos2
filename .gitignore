@@ -35,6 +35,13 @@ yarn-error.log*
 .env.*
 !.env.example
 
+# local cashier relay
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+apps/print-agent/data/
+
 # test / tooling
 /playwright-report/
 /test-results/

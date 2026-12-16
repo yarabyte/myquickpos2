@@ -52,5 +52,7 @@ export async function verifyPinAction(raw: unknown) {
     ok: true as const,
     role: result.user.role,
     firstName: result.user.firstName,
+    userId: result.user.id,
+    deviceId,
   };
 }

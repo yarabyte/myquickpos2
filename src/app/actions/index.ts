@@ -11,6 +11,7 @@ import "@/app/actions/customers";
 import "@/app/actions/devices";
 import "@/app/actions/elevation";
 import "@/app/actions/invoices";
+import "@/app/actions/lan-hub";
 import "@/app/actions/loyalty";
 import "@/app/actions/orders";
 import "@/app/actions/payments";

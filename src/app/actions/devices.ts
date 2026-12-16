@@ -11,6 +11,7 @@ import {
   completeDevicePairing,
   createDevicePairing,
   deleteDevice,
+  issueLanHubTokens,
   issuePrintAgentToken,
   renameDevice,
 } from "@/server/services/devices";
@@ -73,6 +74,27 @@ export const issuePrintAgentTokenAction = createAction({
       throw new Error(result.reason);
     }
     return { printToken: result.printToken };
+  },
+});
+
+export const issueLanHubTokensAction = createAction({
+  name: "issueLanHubTokens",
+  schema: z.object({ deviceId: z.string().min(1) }).strict(),
+  permission: Permission.DEVICE_MANAGE,
+  getContext: buildActionContext,
+  handler: async (input, ctx) => {
+    const result = await issueLanHubTokens(prisma, {
+      deviceId: input.deviceId,
+      actorId: ctx.user.id,
+      ip: ctx.ip,
+    });
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    return {
+      cashierToken: result.cashierToken,
+      tabletToken: result.tabletToken,
+    };
   },
 });
 

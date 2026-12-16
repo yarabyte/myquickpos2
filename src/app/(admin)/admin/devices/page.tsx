@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { DeviceDeleteButton } from "@/components/app/device-delete-button";
 import { DeviceNameEditor } from "@/components/app/device-name-editor";
 import { DevicePairingPanel } from "@/components/app/device-pairing-panel";
+import { DeviceLanTokensButton } from "@/components/app/device-lan-tokens-button";
 import { DevicePrintTokenButton } from "@/components/app/device-print-token-button";
 import { DeviceUsersPanel } from "@/components/app/device-users-panel";
 import { Badge } from "@/components/ui/badge";
@@ -142,7 +143,10 @@ export default async function DevicesPage() {
                   {d.isActive ? (
                     <>
                       {isPrintableDeviceKind(d.kind) ? (
-                        <DevicePrintTokenButton deviceId={d.id} />
+                        <>
+                          <DevicePrintTokenButton deviceId={d.id} />
+                          <DeviceLanTokensButton deviceId={d.id} />
+                        </>
                       ) : null}
                       <DeviceUsersPanel
                         deviceId={d.id}

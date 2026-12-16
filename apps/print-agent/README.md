@@ -20,6 +20,19 @@ Variables :
 - `PRINTER_HOST` / `PRINTER_PORT` (TCP 9100) si `tcp`
 - `PRINTER_DEVICE` (défaut `/dev/usb/lp0`) si `usb`
 
+## Relais tablettes (Wi-Fi du restaurant)
+
+Le WebSocket d’impression reste sur `127.0.0.1`. Un second serveur HTTP écoute sur le port `9130` (adresse du PC) pour que les tablettes envoient les commandes quand Internet tombe. La caisse parle à `http://127.0.0.1:9130`.
+
+Deux jetons distincts, générés en admin (« Générer les jetons du relais »), affichés une seule fois :
+
+- `LAN_HUB_CASHIER_TOKEN` — instantané, liste, encaissement espèces, impression. Refusé s’il n’arrive pas de localhost.
+- `LAN_HUB_TABLET_TOKEN` — créer et envoyer une commande. Pas d’encaissement, pas de lecture des empreintes PIN.
+
+Autres variables : `LAN_HUB_PORT` (défaut 9130), `LAN_HUB_HOST` (défaut `0.0.0.0`), `LAN_HUB_DB` (fichier SQLite local).
+
+Les prix sont recalculés depuis le catalogue poussé par la caisse. Le ticket imprimé porte un numéro provisoire ; le numéro fiscal est attribué au moment de la synchro.
+
 ### USB (Linux)
 
 ```bash

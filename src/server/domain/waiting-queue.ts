@@ -16,6 +16,7 @@ export type WaitingParty = {
   companyName?: string;
   waiterName?: string;
   sentAtIso?: string;
+  hub?: boolean;
 };
 
 export type WaitingTableGroup = {

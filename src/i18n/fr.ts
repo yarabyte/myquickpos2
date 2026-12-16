@@ -716,6 +716,15 @@ export const fr = {
     printTokenHint:
       "Copiez ce jeton dans PRINT_AGENT_TOKEN et collez-le sur la caisse (affiché une seule fois). L’appairage appareil n’est pas modifié.",
     printTokenCopied: "Jeton copié",
+    regenerateLanTokens: "Générer les jetons du relais",
+    lanTokensHint:
+      "Affichés une seule fois. Mettez LAN_HUB_CASHIER_TOKEN et LAN_HUB_TABLET_TOKEN sur le PC de caisse. Collez le jeton caisse sur la caisse, le jeton tablette sur les tablettes.",
+    lanCashierToken: "Jeton caisse",
+    lanTabletToken: "Jeton tablette",
+    copyCashierToken: "Copier le jeton caisse",
+    copyTabletToken: "Copier le jeton tablette",
+    lanTokensReady:
+      "Jetons générés — copiez-les maintenant, ils ne seront plus affichés",
     deleteDevice: "Supprimer l’appareil",
     deleteConfirmTitle: "Supprimer cet appareil ?",
     deleteConfirmDescription:
@@ -778,7 +787,35 @@ export const fr = {
     installIosShare: "Partager → Sur l’écran d’accueil",
     installCta: "Installer",
     fallbackBody:
-      "Connexion indisponible. Les écrans salle et caisse restent utilisables si déjà ouverts.",
+      "Connexion indisponible. Si le relais de la caisse est configuré, les commandes partent vers la caisse sur le Wi-Fi du restaurant.",
+  },
+  lan: {
+    open: "Relais",
+    title: "Relais caisse",
+    hint: "Quand Internet coupe, les tablettes envoient les commandes au PC de la caisse sur le Wi-Fi. Orange Money, MoMo, carte, bons et remises restent indisponibles.",
+    publicUrl: "Adresse du relais pour les tablettes",
+    publicUrlHint: "Exemple : http://192.168.1.20:9130",
+    cashierToken: "Jeton caisse",
+    tabletToken: "Jeton tablette",
+    save: "Enregistrer",
+    saved: "Relais enregistré",
+    notConfigured:
+      "Relais non configuré. Ouvrez l’adresse affichée sur la caisse.",
+    sentOffline: "Envoyé à la caisse (hors ligne)",
+    hubUnreachable:
+      "Relais injoignable. Si la tablette bloque l’appel, ouvrez l’adresse du relais affichée sur la caisse.",
+    cashOnly: "Hors ligne, seul l’encaissement en espèces est possible.",
+    paidOffline: "Encaissé en espèces. Ticket provisoire imprimé.",
+    printFailed: "Encaissé. L’impression du ticket provisoire a échoué.",
+    qrHint: "Sur la tablette, ouvrez Relais et collez ce code.",
+    pairCode: "Code tablette",
+    pasteCode: "Coller le code du relais",
+    invalid:
+      "Adresse ou jeton refusé. Utilisez l’adresse locale affichée sur la caisse.",
+    provisional: "Hors ligne",
+    test: "Tester le relais",
+    testOk: "Relais joignable",
+    testDown: "Relais injoignable sur ce poste",
   },
   client: {
     title: "Espace client",

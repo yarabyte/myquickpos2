@@ -1,6 +1,8 @@
+import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { open as openFs } from "node:fs/promises";
+import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   openCashDrawer,
@@ -9,6 +11,8 @@ import {
   type ReportZPayload,
   type TicketPayload,
 } from "./escpos.js";
+import { startLanHub } from "./lan-hub.js";
+import { LanStore } from "./lan-store.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PRINT_AGENT_PORT ?? 9123);
@@ -142,4 +146,24 @@ httpServer.listen(PORT, HOST, () => {
       TRANSPORT === "usb" ? PRINTER_DEVICE : `${PRINTER_HOST}:${PRINTER_PORT}`
     })\n`,
   );
+});
+
+const hubDbPath =
+  process.env.LAN_HUB_DB ?? path.join(process.cwd(), "data", "lan-hub.sqlite");
+if (hubDbPath !== ":memory:") {
+  mkdirSync(path.dirname(hubDbPath), { recursive: true });
+}
+const hubPort = Number(process.env.LAN_HUB_PORT ?? 9130);
+startLanHub({
+  host: process.env.LAN_HUB_HOST ?? "0.0.0.0",
+  port: hubPort,
+  cashierToken: process.env.LAN_HUB_CASHIER_TOKEN ?? "",
+  tabletToken: process.env.LAN_HUB_TABLET_TOKEN ?? "",
+  store: LanStore.open(hubDbPath),
+  printTicket: (ticket) => {
+    enqueue(renderTicket(ticket));
+    enqueue(openCashDrawer());
+  },
+}).catch(() => {
+  process.stderr.write("lan-hub failed to start\n");
 });

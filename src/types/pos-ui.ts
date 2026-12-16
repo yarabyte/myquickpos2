@@ -74,6 +74,8 @@ export type PosOrder = {
   companyName?: string;
   partyLabel?: string | null;
   billRequested?: boolean;
+  /** Order lives on the cashier relay until /api/sync replays it. */
+  hub?: boolean;
 };
 
 export type CashSessionView = {

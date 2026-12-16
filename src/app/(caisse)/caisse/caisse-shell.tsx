@@ -42,6 +42,8 @@ import { CompanyIdentify } from "@/components/app/company-identify";
 import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
 import { MoneyDisplay } from "@/components/app/money-display";
 import { OfflineRuntime } from "@/components/app/offline-runtime";
+import { LanHubSettings } from "@/components/app/lan-hub-settings";
+import { useLanCashierBridge } from "@/components/app/use-lan-cashier";
 import { OrderCustomerBar } from "@/components/app/order-customer-bar";
 import { SellVouchersDialog } from "@/components/app/sell-vouchers-dialog";
 import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
@@ -71,6 +73,8 @@ import {
 import { fr } from "@/i18n/fr";
 import { dispatchPrint } from "@/lib/dispatch-print";
 import { formatMoney, type Money } from "@/lib/money";
+import { isNetworkFailure } from "@/lib/lan-relay-logic";
+import { LanHubError, payHubCash } from "@/lib/lan-relay";
 import {
   loadPrintAgentToken,
   probePrintAgent,
@@ -282,6 +286,12 @@ export function CaisseShell({
   products,
 }: Props) {
   const [session, setSession] = useState(initialSession);
+  const hubOrders = useLanCashierBridge(session !== null);
+  const [hubPaidIds, setHubPaidIds] = useState<Set<string>>(() => new Set());
+  const hubOrdersRef = useRef(hubOrders);
+  useEffect(() => {
+    hubOrdersRef.current = hubOrders;
+  }, [hubOrders]);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [openingFloat, setOpeningFloat] = useState("50000");
@@ -707,10 +717,34 @@ export function CaisseShell({
   }, [tables, floorStatuses]);
 
   /** Queue = only parties ready to cash (SENT / addition), not drafts. */
-  const toCollectOrders = useMemo(
-    () => waitingOrders.filter((w) => w.billRequested || w.status === "SENT"),
-    [waitingOrders],
-  );
+  const toCollectOrders = useMemo(() => {
+    const server = waitingOrders.filter(
+      (w) => (w.billRequested || w.status === "SENT") && !hubPaidIds.has(w.id),
+    );
+    const seen = new Set(server.map((w) => w.id));
+    const extra = hubOrders
+      .filter(
+        (order) =>
+          order.status === "SENT" &&
+          !seen.has(order.id) &&
+          !hubPaidIds.has(order.id),
+      )
+      .map((order) => ({
+        id: order.id,
+        tableId: order.tableId,
+        tableTitle: order.tableId
+          ? `T${order.tableNumber ?? "?"}`
+          : fr.caisse.counter,
+        partyLabel: order.partyLabel?.trim() || fr.lan.provisional,
+        totalTtc: order.totalTtc,
+        status: order.status,
+        billRequested: false,
+        covers: order.covers ?? 1,
+        hub: true,
+        ...(order.waiterName ? { waiterName: order.waiterName } : {}),
+      }));
+    return [...server, ...extra];
+  }, [waitingOrders, hubOrders, hubPaidIds]);
 
   const waitingGroups = useMemo(
     () => groupWaitingByTable(toCollectOrders),
@@ -1056,11 +1090,34 @@ export function CaisseShell({
     });
   }
 
-  function recallOrder(orderId: string, preferPay = true) {
+  function openHubOrder(hub: PosOrder) {
+    setOrder(hub);
+    setSelectedTableId(hub.tableId);
+    setCovers(hub.covers ?? 1);
+    setCreditLimitWarning(false);
+    setPendingVoucherToken(null);
+    setExtrasOpen(false);
+    setWorkMode("pay");
+    toast.message(fr.lan.provisional);
+  }
+
+  function recallOrder(orderId: string, preferPay = true, fromHub = false) {
+    if (fromHub) {
+      const hub = hubOrdersRef.current.find((item) => item.id === orderId);
+      if (hub) {
+        openHubOrder(hub);
+        return;
+      }
+    }
     startTransition(async () => {
       try {
         const detail = await getCaisseOrderAction({ orderId });
         if (!isActionOk(detail)) {
+          const hub = hubOrdersRef.current.find((item) => item.id === orderId);
+          if (hub) {
+            openHubOrder(hub);
+            return;
+          }
           toast.error(fr.common.error);
           return;
         }
@@ -1077,7 +1134,12 @@ export function CaisseShell({
             : "catalog",
         );
         toast.message(fr.salle.orderResumed);
-      } catch {
+      } catch (error) {
+        const hub = hubOrdersRef.current.find((item) => item.id === orderId);
+        if (hub && isNetworkFailure(error)) {
+          openHubOrder(hub);
+          return;
+        }
         toast.error(fr.common.error);
       }
     });
@@ -1139,7 +1201,54 @@ export function CaisseShell({
       setPendingCollect(null);
       return;
     }
+    const snapshot = order;
+    const cashSessionId = session.id;
+    const cashOnly =
+      drafts.length > 0 &&
+      drafts.every((d) => d.method === "CASH") &&
+      !pendingVoucherToken;
+    const amount = drafts.reduce((sum, draft) => sum + draft.amount, 0);
+
+    async function collectOnHub() {
+      try {
+        const paid = await payHubCash({
+          orderId: snapshot.id,
+          cashSessionId,
+          amount,
+          idempotencyKey: uuidv7(),
+        });
+        setHubPaidIds((prev) => new Set(prev).add(snapshot.id));
+        toast.success(paid.printed ? fr.lan.paidOffline : fr.lan.printFailed);
+      } catch (error) {
+        if (error instanceof LanHubError && error.reason === "ALREADY_PAID") {
+          setHubPaidIds((prev) => new Set(prev).add(snapshot.id));
+          toast.success(fr.lan.paidOffline);
+        } else {
+          throw error;
+        }
+      }
+      setPendingVoucherToken(null);
+      setPendingCollect(null);
+      backToFloor();
+    }
+
     startTransition(async () => {
+      if (snapshot.hub) {
+        if (!cashOnly) {
+          toast.error(fr.lan.cashOnly);
+          return;
+        }
+        try {
+          await collectOnHub();
+        } catch (error) {
+          toast.error(
+            error instanceof LanHubError && error.reason === "NOT_CONFIGURED"
+              ? fr.lan.notConfigured
+              : fr.lan.hubUnreachable,
+          );
+        }
+        return;
+      }
       try {
         let version = order.version;
         const hasDraft = order.lines.some((l) => l.status === "DRAFT");
@@ -1207,6 +1316,23 @@ export function CaisseShell({
         void refreshSessionTotals();
         backToFloor();
       } catch (error) {
+        if (isNetworkFailure(error) && cashOnly) {
+          try {
+            await collectOnHub();
+          } catch (hubError) {
+            toast.error(
+              hubError instanceof LanHubError &&
+                hubError.reason === "NOT_CONFIGURED"
+                ? fr.lan.notConfigured
+                : fr.lan.hubUnreachable,
+            );
+          }
+          return;
+        }
+        if (isNetworkFailure(error)) {
+          toast.error(fr.lan.cashOnly);
+          return;
+        }
         toast.error(paymentErrorMessage(error));
       }
     });
@@ -1485,6 +1611,7 @@ export function CaisseShell({
             </p>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <LanHubSettings mode="caisse" />
             <button
               type="button"
               className={cn(
@@ -1627,7 +1754,9 @@ export function CaisseShell({
                           <button
                             type="button"
                             disabled={pending}
-                            onClick={() => recallOrder(sole.id, true)}
+                            onClick={() =>
+                              recallOrder(sole.id, true, sole.hub === true)
+                            }
                             className={cn(
                               "border-border hover:bg-muted/40 flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
                               "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
@@ -1710,7 +1839,9 @@ export function CaisseShell({
                               <button
                                 type="button"
                                 disabled={pending}
-                                onClick={() => recallOrder(w.id, true)}
+                                onClick={() =>
+                                  recallOrder(w.id, true, w.hub === true)
+                                }
                                 className={cn(
                                   "hover:bg-muted/50 flex w-full items-center gap-2 px-3 py-2 text-left transition-colors",
                                   "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",

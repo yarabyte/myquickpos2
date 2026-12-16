@@ -300,7 +300,7 @@ export async function processSyncOperation(
         const order = await db.order.findUniqueOrThrow({
           where: { id: op.payload.orderId },
         });
-        if (order.status === "OPEN") {
+        if (order.status === "OPEN" || order.status === "SENT") {
           await sendOrder(db, {
             orderId: op.payload.orderId,
             expectedVersion: op.baseVersion ?? order.version,
