@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/money";
+import { fr } from "@/i18n/fr";
 import type {
   PrintInstruction,
   ReportZPayload,
@@ -55,6 +56,9 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
   const payments = payload.payments
     .map((p) => row(p.method, formatXaf(p.amount)))
     .join("");
+  const customerLine = [payload.customerNumber, payload.customerName]
+    .filter((part): part is string => Boolean(part))
+    .join(" — ");
 
   return `
     ${logoImg(payload)}
@@ -62,8 +66,10 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
     ${payload.legalName ? `<p>${escapeHtml(payload.legalName)}</p>` : ""}
     ${payload.address ? `<p>${escapeHtml(payload.address)}</p>` : ""}
     ${payload.niu ? `<p>NIU ${escapeHtml(payload.niu)}</p>` : ""}
-    ${duplicate || payload.duplicate ? `<p class="dup">DUPLICATA</p>` : ""}
-    <p>Ticket n° ${payload.fiscalNumber}</p>
+    ${duplicate || payload.duplicate ? `<p class="dup">${escapeHtml(fr.receipt.duplicate)}</p>` : ""}
+    <p>${escapeHtml(fr.receipt.ticket.replace("{n}", String(payload.fiscalNumber)))}</p>
+    ${payload.waiterFirstName ? `<p>${escapeHtml(fr.receipt.waiter)} ${escapeHtml(payload.waiterFirstName)}</p>` : ""}
+    ${payload.cashierLastName ? `<p>${escapeHtml(fr.receipt.cashier)} ${escapeHtml(payload.cashierLastName)}</p>` : ""}
     <hr />
     ${lines}
     <hr />
@@ -72,7 +78,12 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
     ${row("TTC", formatXaf(payload.totalTtc))}
     <hr />
     ${payments}
-    ${payload.customerNumber ? `<p>Client ${escapeHtml(payload.customerNumber)}</p>` : ""}
+    ${customerLine ? `<p>${escapeHtml(fr.receipt.customer)} ${escapeHtml(customerLine)}</p>` : ""}
+    ${
+      payload.loyaltyPoints !== undefined
+        ? `<p>${escapeHtml(fr.receipt.points)} ${payload.loyaltyPoints}</p>`
+        : ""
+    }
     ${payload.loyaltyHint ? `<p>${escapeHtml(payload.loyaltyHint)}</p>` : ""}
     ${payload.footer ? `<p class="footer">${escapeHtml(payload.footer)}</p>` : ""}
   `;
@@ -84,7 +95,7 @@ function reportZHtml(payload: ReportZPayload): string {
     .join("");
   return `
     <h1>${escapeHtml(payload.restaurantName)}</h1>
-    <p class="dup">Rapport Z</p>
+    <p class="dup">${escapeHtml(fr.receipt.reportZ)}</p>
     <p>Session ${escapeHtml(payload.sessionId)}</p>
     ${row("Tickets", String(payload.ticketCount))}
     ${row("Fond", formatXaf(payload.openingFloat))}

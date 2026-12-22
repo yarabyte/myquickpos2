@@ -11,6 +11,7 @@ import {
   ORDER_STATUS,
   type OrderStatus as DomainOrderStatus,
 } from "@/server/domain/order-fsm";
+import { orderHasActiveLines } from "@/server/domain/order-lines";
 import { computeOrderTotals } from "@/server/domain/order-totals";
 import {
   assignMissingPartyLabels,
@@ -127,13 +128,19 @@ async function syncTableAfterOrders(
   tx: Prisma.TransactionClient,
   tableId: string,
 ) {
-  const openCount = await tx.order.count({
+  const siblings = await tx.order.findMany({
     where: {
       tableId,
       status: { in: ["OPEN", "SENT"] },
     },
+    select: { billRequestedAt: true },
   });
-  const status = openCount > 0 ? "OCCUPIED" : "FREE";
+  const status =
+    siblings.length === 0
+      ? "FREE"
+      : siblings.every((sibling) => sibling.billRequestedAt != null)
+        ? "BILL_REQUESTED"
+        : "OCCUPIED";
   const table = await tx.table.update({
     where: { id: tableId },
     data: { status },
@@ -143,6 +150,31 @@ async function syncTableAfterOrders(
     type: "table.updated",
     payload: { tableId: table.id, status: table.status },
   });
+}
+
+async function closePartyIfEmpty(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+): Promise<boolean> {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    include: { lines: { select: { status: true } } },
+  });
+  if (!order) return false;
+  if (order.status !== "OPEN" && order.status !== "SENT") {
+    return order.status === "VOID";
+  }
+  if (orderHasActiveLines(order.lines)) return false;
+
+  await tx.order.update({
+    where: { id: orderId },
+    data: { status: "VOID", version: { increment: 1 } },
+  });
+  if (order.tableId) {
+    await syncTableAfterOrders(tx, order.tableId);
+  }
+  publishOrder(orderId, "VOID");
+  return true;
 }
 
 export async function openOrder(
@@ -339,7 +371,36 @@ export async function removeDraftLine(
 
     await tx.orderLine.delete({ where: { id: input.lineId } });
     await bumpOrderVersion(tx, input.orderId, input.expectedVersion);
-    publishOrder(order.id, order.status);
+    const closed = await closePartyIfEmpty(tx, input.orderId);
+    if (!closed) publishOrder(order.id, order.status);
+    return { closed };
+  });
+}
+
+export async function discardEmptyParty(
+  db: PrismaClient,
+  input: { orderId: string; expectedVersion: number },
+) {
+  return db.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      include: { lines: { select: { status: true } } },
+    });
+    if (!order) {
+      throw new Error("NOT_FOUND");
+    }
+    if (order.status === "VOID") {
+      return { closed: true };
+    }
+    if (order.status !== "OPEN" && order.status !== "SENT") {
+      throw new Error("INVALID_TRANSITION");
+    }
+    if (orderHasActiveLines(order.lines)) {
+      throw new Error("PARTY_NOT_EMPTY");
+    }
+    await bumpOrderVersion(tx, input.orderId, input.expectedVersion);
+    const closed = await closePartyIfEmpty(tx, input.orderId);
+    return { closed };
   });
 }
 
@@ -577,7 +638,8 @@ export async function voidOrderLine(
         data: { version: { increment: 1 } },
       });
 
-      publishOrder(order.id, order.status);
+      const closed = await closePartyIfEmpty(tx, input.orderId);
+      if (!closed) publishOrder(order.id, order.status);
       return updated;
     })
     .then(async (updated) => {

@@ -34,6 +34,7 @@ export default defineConfig({
         "src/server/domain/change.ts",
         "src/server/domain/discount.ts",
         "src/server/domain/order-fsm.ts",
+        "src/server/domain/order-lines.ts",
         "src/server/domain/split-bill.ts",
         "src/server/domain/receipt-html.ts",
       ],

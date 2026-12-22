@@ -31,7 +31,7 @@ export function ProductTile({
       disabled={unavailable}
       onClick={onAdd}
       className={cn(
-        "flex min-h-[5.75rem] min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-4 p-2.5 text-left shadow-sm transition-colors",
+        "flex min-h-[5.75rem] min-w-0 flex-col justify-between gap-2 rounded-xl border border-border p-2.5 text-left shadow-sm transition-colors",
         "hover:border-primary/50 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
         colors.tile,

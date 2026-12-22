@@ -314,4 +314,46 @@ describe("relais local", () => {
     expect(orders.size).toBe(1);
     expect(paidKeys.size).toBe(1);
   });
+
+  it("supprime un groupe local quand sa dernière ligne est retirée", async () => {
+    const orderId = "order-empty-0001";
+    const lineId = "line-empty-00001";
+    const created = await call("/v1/orders", {
+      method: "POST",
+      token: TABLET,
+      body: {
+        orderId,
+        deviceId: TABLET_DEVICE,
+        waiterId: WAITER,
+        tableId: TABLE,
+        outlet: "SALLE",
+        covers: 2,
+        lines: [{ lineId, productId: PRODUCT, qty: 1 }],
+      },
+    });
+    expect(created.status).toBe(200);
+
+    const emptied = await call("/v1/orders", {
+      method: "POST",
+      token: TABLET,
+      body: {
+        orderId,
+        deviceId: TABLET_DEVICE,
+        waiterId: WAITER,
+        tableId: TABLE,
+        outlet: "SALLE",
+        covers: 2,
+        lines: [],
+      },
+    });
+    expect(emptied.status).toBe(200);
+    expect(emptied.json.closed).toBe(true);
+    expect(emptied.json.order).toBeNull();
+
+    const listed = await call(`/v1/orders?deviceId=${TABLET_DEVICE}`, {
+      token: TABLET,
+    });
+    const orders = listed.json.orders as Array<{ id: string }>;
+    expect(orders.some((order) => order.id === orderId)).toBe(false);
+  });
 });

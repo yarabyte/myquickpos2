@@ -8,19 +8,13 @@ import {
   useState,
   useTransition,
 } from "react";
-import {
-  ArrowLeft,
-  Lock,
-  Minus,
-  Plus,
-  Search,
-  ShoppingBag,
-  Users,
-} from "lucide-react";
+import { Lock, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import { v7 as uuidv7 } from "uuid";
 import {
   addOrderLineAction,
+  discardEmptyPartyAction,
+  getOrderWithDetailsAction,
   listOpenOrdersAction,
   openOrderAction,
   removeDraftLineAction,
@@ -40,6 +34,7 @@ import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PinPad } from "@/components/app/pin-pad";
 import { CategoryMark } from "@/components/app/category-mark";
 import { ProductTile } from "@/components/app/product-tile";
+import { SalleOrderToolbar } from "@/components/app/salle-order-toolbar";
 import { applyPendingSwUpdate } from "@/components/app/register-pwa";
 import { useIdleLock } from "@/components/app/use-idle-lock";
 import { TableGrid, type TableGridItem } from "@/components/app/table-grid";
@@ -52,7 +47,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -83,6 +77,7 @@ import { cn } from "@/lib/utils";
 import { fr } from "@/i18n/fr";
 import type { Money } from "@/lib/money";
 import { MoneyDisplay } from "@/components/app/money-display";
+import { orderHasActiveLines } from "@/server/domain/order-lines";
 import { effectivePartyLabel } from "@/server/domain/party-label";
 import {
   aggregateFloorSummary,
@@ -181,7 +176,9 @@ function partyChoicesFromOrders(
   return openOrders
     .filter(
       (o) =>
-        o.tableId === tableId && (o.status === "OPEN" || o.status === "SENT"),
+        o.tableId === tableId &&
+        (o.status === "OPEN" || o.status === "SENT") &&
+        orderHasActiveLines(o.lines),
     )
     .map((o) => {
       const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
@@ -421,6 +418,44 @@ export function SalleShell({
       if (!currentId) return;
       const fresh = openOrders.find((o) => o.id === currentId);
       if (!fresh) {
+        let closedStatus: string | null = null;
+        try {
+          const closed = await getOrderWithDetailsAction({
+            orderId: currentId,
+          });
+          closedStatus = closed.status;
+        } catch {
+          closedStatus = null;
+        }
+        if (orderIdRef.current !== currentId) return;
+        if (closedStatus === "VOID" && selectedTableId) {
+          const parties = openOrders.filter(
+            (item) =>
+              item.tableId === selectedTableId &&
+              (item.status === "OPEN" || item.status === "SENT") &&
+              orderHasActiveLines(item.lines),
+          );
+          setTicketOpen(false);
+          setPostSendOpen(false);
+          if (parties.length === 1 && parties[0]) {
+            resumeParty(parties[0], 1);
+            return;
+          }
+          if (parties.length > 1) {
+            setOrder(null);
+            setPartyFromHub(false);
+            setPartyPickerTableId(selectedTableId);
+            setPartyChoices(
+              partyChoicesFromOrders(openOrders, selectedTableId),
+            );
+            return;
+          }
+          setSelectedTableId(null);
+          setOrder(null);
+          setPartyPickerTableId(null);
+          setPartyChoices([]);
+          return;
+        }
         toast.success(fr.salle.tablePaid);
         setSelectedTableId(null);
         setOrder(null);
@@ -672,6 +707,7 @@ export function SalleShell({
       covers: partyCovers,
       lines: [],
     });
+    if (!hub) throw new LanHubError("HUB_ERROR");
     const pos = hubOrderToPos(hub);
     setSelectedTableId(tableId);
     setPartiesOnTable(partyCount);
@@ -724,11 +760,20 @@ export function SalleShell({
   function startNewPartyOnCurrentTable() {
     if (!selectedTableId) return;
     const table = tables.find((t) => t.id === selectedTableId);
-    createPartyOnTable(
-      selectedTableId,
-      Math.min(2, table?.seats ?? 2),
-      partiesOnTable + 1,
-    );
+    const current = order;
+    const tableId = selectedTableId;
+    const coversForParty = Math.min(2, table?.seats ?? 2);
+    startTransition(async () => {
+      if (current && !orderHasActiveLines(current.lines)) {
+        try {
+          await discardEmptyIfNeeded(current);
+        } catch {
+          toast.error(fr.common.error);
+          return;
+        }
+      }
+      createPartyOnTable(tableId, coversForParty, partiesOnTable + 1);
+    });
   }
 
   function openPartyPicker(tableId: string) {
@@ -753,7 +798,10 @@ export function SalleShell({
           hubCacheRef.current = hubOrders;
           const choices = hubOrders
             .filter(
-              (order) => order.tableId === tableId && order.status !== "PAID",
+              (order) =>
+                order.tableId === tableId &&
+                order.status !== "PAID" &&
+                order.lines.length > 0,
             )
             .map((order) => ({
               id: order.id,
@@ -790,18 +838,33 @@ export function SalleShell({
             o.tableId === tableId &&
             (o.status === "OPEN" || o.status === "SENT"),
         );
-        if (parties.length === 0) {
+        for (const empty of parties) {
+          if (orderHasActiveLines(empty.lines)) continue;
+          try {
+            await discardEmptyPartyAction({
+              orderId: empty.id,
+              expectedVersion: empty.version,
+            });
+          } catch {
+            /* a concurrent edit may have filled the party */
+          }
+        }
+        const activeParties = parties.filter((o) =>
+          orderHasActiveLines(o.lines),
+        );
+        if (activeParties.length === 0) {
           createPartyOnTable(tableId, defaultCovers);
           return;
         }
-        if (parties.length === 1) {
-          const only = parties[0];
+        if (activeParties.length === 1) {
+          const only = activeParties[0];
           if (only) resumeParty(only, 1);
           return;
         }
         setPartyFromHub(false);
         setPartyPickerTableId(tableId);
         setPartyChoices(partyChoicesFromOrders(openOrders, tableId));
+        return;
       } catch (error) {
         if (!isNetworkFailure(error)) {
           toast.error(fr.common.error);
@@ -810,8 +873,28 @@ export function SalleShell({
         try {
           const hubOrders = await listTabletHubOrders();
           hubCacheRef.current = hubOrders;
+          for (const empty of hubOrders) {
+            if (
+              empty.tableId !== tableId ||
+              empty.status !== "OPEN" ||
+              empty.lines.length > 0
+            ) {
+              continue;
+            }
+            await pushSalleDraft({
+              orderId: empty.id,
+              tableId: empty.tableId,
+              outlet: empty.outlet,
+              covers: empty.covers,
+              lines: [],
+              ...(empty.partyLabel ? { partyLabel: empty.partyLabel } : {}),
+            });
+          }
           const parties = hubOrders.filter(
-            (order) => order.tableId === tableId && order.status !== "PAID",
+            (order) =>
+              order.tableId === tableId &&
+              order.status !== "PAID" &&
+              order.lines.length > 0,
           );
           if (parties.length === 0) {
             await createPartyOffline(tableId, defaultCovers, 1);
@@ -866,13 +949,92 @@ export function SalleShell({
     });
   }
 
-  function backToFloor() {
+  async function discardEmptyIfNeeded(current: PosOrder | null) {
+    if (!current || orderHasActiveLines(current.lines)) return;
+    if (current.hub) {
+      const draft = salleDraft({ ...current, lines: [] }, current.covers ?? 1);
+      if (draft) await pushSalleDraft(draft);
+      return;
+    }
+    await discardEmptyPartyAction({
+      orderId: current.id,
+      expectedVersion: current.version,
+    });
+  }
+
+  function clearOrderScreen() {
     setSelectedTableId(null);
     setOrder(null);
     setTicketOpen(false);
     setPostSendOpen(false);
     setPartyPickerTableId(null);
     setPartyChoices([]);
+  }
+
+  function backToFloor() {
+    const current = order;
+    clearOrderScreen();
+    startTransition(async () => {
+      try {
+        await discardEmptyIfNeeded(current);
+      } catch {
+        /* the floor refresh drops a party already closed */
+      }
+      void refreshFloorStatuses();
+    });
+  }
+
+  async function resumeTableAfterPartyClosed(tableId: string | null) {
+    setTicketOpen(false);
+    setPostSendOpen(false);
+    if (!tableId) {
+      clearOrderScreen();
+      void refreshFloorStatuses();
+      return;
+    }
+    try {
+      const openOrders = await listOpenOrdersAction({});
+      const parties = openOrders.filter(
+        (item) =>
+          item.tableId === tableId &&
+          (item.status === "OPEN" || item.status === "SENT") &&
+          orderHasActiveLines(item.lines),
+      );
+      if (parties.length === 1 && parties[0]) {
+        resumeParty(parties[0], 1);
+        void refreshFloorStatuses();
+        return;
+      }
+      if (parties.length > 1) {
+        setOrder(null);
+        setSelectedTableId(tableId);
+        setPartyFromHub(false);
+        setPartyPickerTableId(tableId);
+        setPartyChoices(partyChoicesFromOrders(openOrders, tableId));
+        void refreshFloorStatuses();
+        return;
+      }
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        try {
+          const hubOrders = await listTabletHubOrders();
+          hubCacheRef.current = hubOrders;
+          const parties = hubOrders.filter(
+            (item) =>
+              item.tableId === tableId &&
+              item.status !== "PAID" &&
+              item.lines.length > 0,
+          );
+          if (parties.length === 1 && parties[0]) {
+            openHubParty(parties[0], 1);
+            return;
+          }
+        } catch (hubError) {
+          hubFailureToast(hubError);
+        }
+      }
+    }
+    clearOrderScreen();
     void refreshFloorStatuses();
   }
 
@@ -893,7 +1055,12 @@ export function SalleShell({
     try {
       const draft = salleDraft(next, next.covers ?? covers);
       if (!draft) throw new LanHubError("NOT_CONFIGURED");
-      setOrder(hubOrderToPos(await pushSalleDraft(draft)));
+      const saved = await pushSalleDraft(draft);
+      if (!saved) {
+        await resumeTableAfterPartyClosed(next.tableId);
+        return;
+      }
+      setOrder(hubOrderToPos(saved));
     } catch (error) {
       setOrder(previous);
       hubFailureToast(error);
@@ -1059,11 +1226,14 @@ export function SalleShell({
         return;
       }
       try {
-        await removeDraftLineAction({
+        const result = await removeDraftLineAction({
           orderId: previous.id,
           lineId,
           expectedVersion: previous.version,
         });
+        if (result.closed || !orderHasActiveLines(optimistic.lines)) {
+          await resumeTableAfterPartyClosed(previous.tableId);
+        }
       } catch (error) {
         if (!isNetworkFailure(error)) {
           setOrder(previous);
@@ -1426,88 +1596,23 @@ export function SalleShell({
   return (
     <main className="grid h-dvh grid-cols-1 gap-0 salle-split:grid-cols-[minmax(0,1fr)_minmax(16.5rem,20rem)]">
       <section className="border-border flex min-h-0 flex-col gap-2 border-r p-2 pb-24 salle-split:pb-2">
-        <header className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-11 px-3"
-            onClick={backToFloor}
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-            {fr.common.back}
-          </Button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold">
-              Table {selectedTable?.number}
-              {showPartyLabel ? (
-                <span className="text-muted-foreground font-normal">
-                  {partySuffix}
-                </span>
-              ) : null}
-              {selectedTable?.zoneName ? (
-                <span className="text-muted-foreground font-normal">
-                  {" "}
-                  · {selectedTable.zoneName}
-                </span>
-              ) : null}
-            </p>
-            <p className="text-muted-foreground text-xs">{orderStatusLabel}</p>
-          </div>
-          <div className="flex items-center gap-1 rounded-xl border border-border px-1 py-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-10"
-              disabled={pending || covers <= 1}
-              aria-label="Moins de couverts"
-              onClick={() => setCovers((c) => Math.max(1, c - 1))}
-            >
-              <Minus className="size-4" />
-            </Button>
-            <span className="min-w-14 text-center text-sm tabular-nums">
-              {covers} {fr.salle.covers.toLowerCase()}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-10"
-              disabled={pending || covers >= 99}
-              aria-label="Plus de couverts"
-              onClick={() => setCovers((c) => Math.min(99, c + 1))}
-            >
-              <Plus className="size-4" />
-            </Button>
-          </div>
-        </header>
-
-        <div className="flex flex-wrap gap-2">
-          {partiesOnTable > 1 ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={pending || !selectedTableId}
-              onClick={() => {
-                if (selectedTableId) openPartyPicker(selectedTableId);
-              }}
-            >
-              <Users className="size-4" aria-hidden />
-              {fr.salle.switchParty}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-11"
-            disabled={pending || !selectedTableId}
-            onClick={startNewPartyOnCurrentTable}
-          >
-            <Users className="size-4" aria-hidden />
-            {fr.salle.newParty}
-          </Button>
-        </div>
+        <SalleOrderToolbar
+          tableNumber={selectedTable?.number}
+          zoneName={selectedTable?.zoneName}
+          partySuffix={partySuffix}
+          statusLabel={orderStatusLabel}
+          search={search}
+          covers={covers}
+          pending={pending || !selectedTableId}
+          showSwitchParty={partiesOnTable > 1}
+          onBack={backToFloor}
+          onSearch={setSearch}
+          onNewParty={startNewPartyOnCurrentTable}
+          onSwitchParty={() => {
+            if (selectedTableId) openPartyPicker(selectedTableId);
+          }}
+          onCoversChange={setCovers}
+        />
 
         {isAtCashier && !order.billRequested ? (
           <div
@@ -1527,16 +1632,6 @@ export function SalleShell({
             {fr.salle.billRequested}
           </div>
         ) : null}
-
-        <div className="relative">
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={fr.common.search}
-            className="h-11 pl-10 text-base"
-          />
-        </div>
 
         <div
           role="tablist"
@@ -1722,11 +1817,17 @@ export function SalleShell({
                 reason: "Annulation manager",
                 elevationTokenId: tokenId,
               });
+              const nextLines = order.lines.map((l) =>
+                l.id === voidLineId ? { ...l, status: "VOIDED" as const } : l,
+              );
+              setVoidLineId(null);
+              toast.success(fr.salle.voidLine);
+              if (!orderHasActiveLines(nextLines)) {
+                await resumeTableAfterPartyClosed(order.tableId);
+                return;
+              }
               setOrder((prev) => {
                 if (!prev) return prev;
-                const nextLines = prev.lines.map((l) =>
-                  l.id === voidLineId ? { ...l, status: "VOIDED" as const } : l,
-                );
                 return {
                   ...prev,
                   version: prev.version + 1,
@@ -1734,8 +1835,6 @@ export function SalleShell({
                   totalTtc: orderLinesTotal(nextLines),
                 };
               });
-              setVoidLineId(null);
-              toast.success(fr.salle.voidLine);
             } catch {
               toast.error(fr.common.error);
             }

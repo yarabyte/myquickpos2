@@ -56,6 +56,10 @@ export const ticketPayloadSchema = z
     totalTtc: z.number().int(),
     payments: z.array(ticketPaymentSchema).max(20),
     customerNumber: z.string().max(40).optional(),
+    customerName: z.string().max(120).optional(),
+    loyaltyPoints: z.number().int().optional(),
+    waiterFirstName: z.string().max(60).optional(),
+    cashierLastName: z.string().max(60).optional(),
     loyaltyHint: z.string().max(200).optional(),
     qrUrl: z.string().url().optional(),
     duplicate: z.boolean().optional(),
@@ -124,6 +128,10 @@ export function assembleTicketPayload(input: {
   totalTtc: number;
   payments: PaymentForPrint[];
   customerNumber?: string | null;
+  customerName?: string | null;
+  loyaltyPoints?: number | null;
+  waiterFirstName?: string | null;
+  cashierLastName?: string | null;
   loyaltyHint?: string | null;
   qrUrl?: string | null;
   duplicate?: boolean;
@@ -167,6 +175,18 @@ export function assembleTicketPayload(input: {
   }
   if (input.customerNumber) {
     payload.customerNumber = input.customerNumber.slice(0, 40);
+  }
+  if (input.customerName) {
+    payload.customerName = input.customerName.slice(0, 120);
+  }
+  if (input.loyaltyPoints !== undefined && input.loyaltyPoints !== null) {
+    payload.loyaltyPoints = input.loyaltyPoints;
+  }
+  if (input.waiterFirstName) {
+    payload.waiterFirstName = input.waiterFirstName.slice(0, 60);
+  }
+  if (input.cashierLastName) {
+    payload.cashierLastName = input.cashierLastName.slice(0, 60);
   }
   if (input.loyaltyHint) {
     payload.loyaltyHint = input.loyaltyHint.slice(0, 200);

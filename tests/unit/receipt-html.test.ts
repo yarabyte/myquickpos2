@@ -83,6 +83,10 @@ describe("buildPrintHtml", () => {
         totalTtc: 0,
         payments: [],
         customerNumber: "MQ-00001",
+        customerName: "Christiane <KAMPE>",
+        loyaltyPoints: 2,
+        waiterFirstName: "Marie",
+        cashierLastName: "Ngo",
         loyaltyHint: "1 buffet offert",
         footer: "Merci",
       },
@@ -90,6 +94,13 @@ describe("buildPrintHtml", () => {
     expect(html).toContain("SARL");
     expect(html).toContain("NIU M123");
     expect(html).toContain("Client MQ-00001");
+    expect(html).toContain("Christiane &lt;KAMPE&gt;");
+    expect(html).toContain("Points");
+    expect(html).toContain("2");
+    expect(html).toContain("Serveuse");
+    expect(html).toContain("Marie");
+    expect(html).toContain("Caisse");
+    expect(html).toContain("Ngo");
 
     const z = buildPrintHtml({
       printJobId: "j5",

@@ -34,27 +34,27 @@ const CATEGORY_TONE_CLASS: Record<
 > = {
   buffet: {
     chip: "border-accent/50 bg-accent/15 text-foreground",
-    tile: "border-t-accent bg-accent/5",
+    tile: "bg-accent/5",
     mark: "text-foreground",
   },
   drink: {
     chip: "border-info/40 bg-info/10 text-foreground",
-    tile: "border-t-info bg-info/5",
+    tile: "bg-info/5",
     mark: "text-foreground",
   },
   bar: {
     chip: "border-primary/40 bg-primary/10 text-foreground",
-    tile: "border-t-primary bg-primary/5",
+    tile: "bg-primary/5",
     mark: "text-foreground",
   },
   food: {
     chip: "border-success/40 bg-success/10 text-foreground",
-    tile: "border-t-success bg-success/5",
+    tile: "bg-success/5",
     mark: "text-foreground",
   },
   other: {
     chip: "border-border bg-muted text-muted-foreground",
-    tile: "border-t-border bg-card",
+    tile: "bg-card",
     mark: "text-muted-foreground",
   },
 };

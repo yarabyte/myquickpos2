@@ -244,7 +244,9 @@ async function cashierAuth(): Promise<{
   };
 }
 
-export async function pushSalleDraft(draft: SalleDraft): Promise<HubOrder> {
+export async function pushSalleDraft(
+  draft: SalleDraft,
+): Promise<HubOrder | null> {
   const auth = await tabletAuth();
   const json = await hubRequest(auth.baseUrl, auth.token, "/v1/orders", {
     method: "POST",
@@ -259,6 +261,14 @@ export async function pushSalleDraft(draft: SalleDraft): Promise<HubOrder> {
       ...(draft.partyLabel ? { partyLabel: draft.partyLabel } : {}),
     },
   });
+  if (
+    json &&
+    typeof json === "object" &&
+    "closed" in json &&
+    (json as { closed?: unknown }).closed === true
+  ) {
+    return null;
+  }
   return readOrderEnvelope(json);
 }
 

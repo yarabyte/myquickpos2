@@ -48,11 +48,13 @@ export async function createReceiptPrintJob(
   input: {
     ticketId: string;
     loyaltyHint?: string | null;
+    cashierId?: string | null;
     openDrawer?: boolean;
   },
 ): Promise<PrintInstruction> {
   const payload = await buildTicketPrintPayload(db, input.ticketId, {
     loyaltyHint: input.loyaltyHint ?? null,
+    cashierId: input.cashierId ?? null,
   });
   return createPrintJob(db, {
     kind: PrintJobKind.RECEIPT,
@@ -125,18 +127,21 @@ export async function reprintTicket(
     openDrawer: paymentsIncludeCash(ticket.payments),
   });
 
-  await audit({
-    actorId: input.actorId,
-    deviceId: input.deviceId ?? null,
-    ip: input.ip ?? null,
-    action: "ticket.reprint",
-    entityType: "Ticket",
-    entityId: input.ticketId,
-    after: {
-      printJobId: instruction.printJobId,
-      fiscalNumber: ticket.fiscalNumber,
+  await audit(
+    {
+      actorId: input.actorId,
+      deviceId: input.deviceId ?? null,
+      ip: input.ip ?? null,
+      action: "ticket.reprint",
+      entityType: "Ticket",
+      entityId: input.ticketId,
+      after: {
+        printJobId: instruction.printJobId,
+        fiscalNumber: ticket.fiscalNumber,
+      },
     },
-  });
+    db,
+  );
 
   return instruction;
 }

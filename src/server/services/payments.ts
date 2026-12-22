@@ -306,6 +306,7 @@ export async function collectPayment(
           const print = await createReceiptPrintJob(tx, {
             ticketId: ticket.id,
             loyaltyHint,
+            cashierId: input.actorId,
             openDrawer: paymentsIncludeCash(createdPayments),
           });
 

@@ -22,6 +22,10 @@ export type TicketPayload = {
   totalTtc: number;
   payments: Array<{ method: string; amount: number; reference?: string }>;
   customerNumber?: string;
+  customerName?: string;
+  loyaltyPoints?: number;
+  waiterFirstName?: string;
+  cashierLastName?: string;
   loyaltyHint?: string;
   qrUrl?: string;
   duplicate?: boolean;
@@ -137,6 +141,12 @@ export function renderTicket(payload: TicketPayload): Buffer {
   if (payload.niu) sink.pushText(`NIU: ${payload.niu}\n`);
   if (payload.address) sink.pushText(`${payload.address}\n`);
   sink.pushText(`Ticket #${payload.fiscalNumber}\n`);
+  if (payload.waiterFirstName) {
+    sink.pushText(`Serveuse ${payload.waiterFirstName}\n`);
+  }
+  if (payload.cashierLastName) {
+    sink.pushText(`Caisse ${payload.cashierLastName}\n`);
+  }
   sink.pushText("-".repeat(WIDTH) + "\n");
 
   for (const l of payload.lines) {
@@ -155,8 +165,14 @@ export function renderTicket(payload: TicketPayload): Buffer {
     sink.pushText(`${padLine(label.slice(0, 28), money(p.amount))}\n`);
   }
 
-  if (payload.customerNumber) {
-    sink.pushText(`Client ${payload.customerNumber}\n`);
+  const customerBits = [payload.customerNumber, payload.customerName].filter(
+    (part): part is string => Boolean(part),
+  );
+  if (customerBits.length > 0) {
+    sink.pushText(`Client ${customerBits.join(" — ")}\n`);
+  }
+  if (payload.loyaltyPoints !== undefined) {
+    sink.pushText(`Points ${payload.loyaltyPoints}\n`);
   }
   if (payload.loyaltyHint) sink.pushText(`${payload.loyaltyHint}\n`);
 

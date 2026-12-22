@@ -374,8 +374,9 @@ export class LanStore {
     });
   }
 
-  upsertOrder(input: HubOrderInput): HubOrderView {
+  upsertOrder(input: HubOrderInput): HubOrderView | null {
     this.assertOrderInput(input);
+    let closed = false;
     this.tx(() => {
       const existing = this.db
         .prepare("SELECT status FROM orders WHERE id = ?")
@@ -461,7 +462,21 @@ export class LanStore {
           );
         }
       }
+      const currentOrder = this.orderRow(input.orderId);
+      const remaining = this.lineRows(input.orderId);
+      if (
+        existing &&
+        currentOrder?.status === "OPEN" &&
+        remaining.length === 0
+      ) {
+        this.db
+          .prepare("DELETE FROM order_lines WHERE order_id = ?")
+          .run(input.orderId);
+        this.db.prepare("DELETE FROM orders WHERE id = ?").run(input.orderId);
+        closed = true;
+      }
     });
+    if (closed) return null;
     return this.mustView(input.orderId, "tablet");
   }
 

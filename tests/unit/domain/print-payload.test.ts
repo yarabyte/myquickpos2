@@ -29,6 +29,10 @@ describe("print-payload", () => {
       totalTtc: 12_000,
       payments: [{ method: "CASH", amount: 12_000 }],
       customerNumber: "MQ-1",
+      customerName: "Christiane KAMPE",
+      loyaltyPoints: 2,
+      waiterFirstName: "Marie",
+      cashierLastName: "Ngo",
       qrUrl: "https://example.com/c",
       loyaltyHint: "Fidélité +1",
     });
@@ -38,8 +42,27 @@ describe("print-payload", () => {
     expect(payload.restaurantName).toBe("Buffet Douala");
     expect(payload.legalName).toBe("Buffet Douala SARL");
     expect(payload.qrUrl).toBe("https://example.com/c");
+    expect(payload.customerName).toBe("Christiane KAMPE");
+    expect(payload.loyaltyPoints).toBe(2);
+    expect(payload.waiterFirstName).toBe("Marie");
+    expect(payload.cashierLastName).toBe("Ngo");
     expect(payload.duplicate).toBeUndefined();
     expect(ticketPayloadSchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("conserve 0 point fidélité sur le ticket", () => {
+    const payload = assembleTicketPayload({
+      branding: { restaurantName: "X" },
+      fiscalNumber: 1,
+      lines: [{ qty: 1, name: "A", unitPrice: 100 }],
+      totalHt: 84,
+      totalVat: 16,
+      totalTtc: 100,
+      payments: [{ method: "CASH", amount: 100 }],
+      customerName: "Ada",
+      loyaltyPoints: 0,
+    });
+    expect(payload.loyaltyPoints).toBe(0);
   });
 
   it("marque DUPLICATA via duplicate", () => {

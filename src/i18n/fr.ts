@@ -119,7 +119,11 @@ export const fr = {
     partiesOnTableHint:
       "Choisissez le groupe à ouvrir, ou créez-en un nouveau.",
     newParty: "Nouveau groupe",
+    partyShort: "Groupe",
     switchParty: "Groupes",
+    coversFewer: "Moins de couverts",
+    coversMore: "Plus de couverts",
+    coversCount: "{n} couverts",
     partiesInCard: "{n} groupes",
     partyCovers: "{n} couv.",
     draftHint: "Brouillon — quantités modifiables",
@@ -568,6 +572,7 @@ export const fr = {
       "order.opened": "Commande ouverte",
       "order.sent": "Commande envoyée en cuisine",
       "order.voidLine": "Ligne annulée",
+      "order.empty_discarded": "Groupe vide abandonné",
       "payment.collected": "Paiement encaissé",
       "discount.applied": "Remise appliquée",
       "discount.apply_denied": "Remise refusée",
@@ -1338,6 +1343,15 @@ export const fr = {
       FAILED: "Échec",
       CANCELLED: "Annulé",
     },
+  },
+  receipt: {
+    ticket: "Ticket n° {n}",
+    waiter: "Serveuse",
+    cashier: "Caisse",
+    customer: "Client",
+    points: "Points",
+    duplicate: "DUPLICATA",
+    reportZ: "Rapport Z",
   },
 } as const;
 

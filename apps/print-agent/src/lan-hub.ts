@@ -382,7 +382,11 @@ export function startLanHub(options: HubOptions): Promise<{
       parts.length === 2
     ) {
       const order = options.store.upsertOrder(parseOrder(await jsonBody(req)));
-      writeJson(req, res, 200, { ok: true, order: publicOrder(order) });
+      writeJson(req, res, 200, {
+        ok: true,
+        closed: order === null,
+        order: order ? publicOrder(order) : null,
+      });
       return;
     }
 

@@ -98,6 +98,20 @@ export const removeDraftLineAction = createAction({
   handler: async (input) => orders.removeDraftLine(prisma, input),
 });
 
+export const discardEmptyPartyAction = createAction({
+  name: "discardEmptyParty",
+  schema: z
+    .object({
+      orderId: z.string().min(1),
+      expectedVersion: z.number().int().positive(),
+    })
+    .strict(),
+  permission: Permission.ORDER_CREATE,
+  auditAction: "order.empty_discarded",
+  getContext: buildActionContext,
+  handler: async (input) => orders.discardEmptyParty(prisma, input),
+});
+
 export const sendOrderAction = createAction({
   name: "sendOrder",
   schema: z

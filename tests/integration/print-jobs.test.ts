@@ -5,7 +5,12 @@ import { can, Permission, Role } from "@/lib/rbac";
 import { PrintJobKind, PrintJobStatus } from "@/server/domain/print-payload";
 import { openSession, closeSession } from "@/server/services/cash-session";
 import { createCategory, createProduct } from "@/server/services/catalog";
-import { addOrderLine, openOrder, sendOrder } from "@/server/services/orders";
+import {
+  addOrderLine,
+  attachCustomerToOrder,
+  openOrder,
+  sendOrder,
+} from "@/server/services/orders";
 import { collectPayment } from "@/server/services/payments";
 import {
   ackPrintJob,
@@ -44,6 +49,8 @@ describe("print jobs", () => {
   beforeEach(async () => {
     const p = db.prisma;
     await resetPosTables(p);
+    await p.consent.deleteMany();
+    await p.customer.deleteMany();
     await p.user.deleteMany();
     await p.settings.upsert({
       where: { id: "default" },
@@ -156,10 +163,14 @@ describe("print jobs", () => {
       restaurantName: string;
       lines: unknown[];
       fiscalNumber: number;
+      waiterFirstName?: string;
+      cashierLastName?: string;
     };
     expect(payload.restaurantName).toBe("Restaurant Test");
     expect(payload.lines.length).toBeGreaterThan(0);
     expect(payload.fiscalNumber).toBe(result.fiscalNumber);
+    expect(payload.waiterFirstName).toBe("Serveuse");
+    expect(payload.cashierLastName).toBe("Print");
 
     const printJobId = result.print?.printJobId;
     expect(printJobId).toBeTruthy();
@@ -170,6 +181,60 @@ describe("print jobs", () => {
     expect(job?.kind).toBe(PrintJobKind.RECEIPT);
   });
 
+  it("mentionne le client, ses points, la serveuse et la caissière", async () => {
+    const customer = await db.prisma.customer.create({
+      data: {
+        phone: "+237690000099",
+        firstName: "Christiane",
+        lastName: "KAMPE",
+        customerNumber: "MQ-0099",
+        loyaltyConsentAt: new Date(),
+      },
+    });
+    const orderId = uuidv7();
+    await openOrder(db.prisma, {
+      id: orderId,
+      tableId,
+      outlet: "SALLE",
+      covers: 1,
+      waiterId,
+    });
+    await attachCustomerToOrder(db.prisma, {
+      orderId,
+      customerId: customer.id,
+      expectedVersion: 1,
+    });
+    await addOrderLine(db.prisma, {
+      orderId,
+      productId,
+      qty: 1,
+      expectedVersion: 2,
+    });
+    await sendOrder(db.prisma, { orderId, expectedVersion: 3 });
+    const session = await openSession(db.prisma, {
+      openedBy: cashierId,
+      openingFloat: 0,
+    });
+    const result = await collectPayment(db.prisma, {
+      orderId,
+      cashSessionId: session.id,
+      actorId: cashierId,
+      payments: [{ method: "CASH", amount: 5000, idempotencyKey: uuidv7() }],
+    });
+    const payload = result.print?.payload as {
+      customerName?: string;
+      customerNumber?: string;
+      loyaltyPoints?: number;
+      waiterFirstName?: string;
+      cashierLastName?: string;
+    };
+    expect(payload.customerName).toBe("Christiane KAMPE");
+    expect(payload.customerNumber).toBe("MQ-0099");
+    expect(payload.loyaltyPoints).toBeGreaterThanOrEqual(0);
+    expect(payload.waiterFirstName).toBe("Serveuse");
+    expect(payload.cashierLastName).toBe("Print");
+  });
+
   it("reprint crée un job DUPLICATE et écrit l'audit", async () => {
     const result = await paidTicket();
     const reprint = await reprintTicket(db.prisma, {
@@ -178,6 +243,12 @@ describe("print jobs", () => {
     });
     expect(reprint.kind).toBe(PrintJobKind.DUPLICATE);
     expect((reprint.payload as { duplicate?: boolean }).duplicate).toBe(true);
+    expect(
+      (reprint.payload as { waiterFirstName?: string }).waiterFirstName,
+    ).toBe("Serveuse");
+    expect(
+      (reprint.payload as { cashierLastName?: string }).cashierLastName,
+    ).toBe("Print");
 
     const audits = await db.prisma.auditLog.findMany({
       where: { action: "ticket.reprint", entityId: result.ticketId },

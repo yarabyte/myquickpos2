@@ -8,6 +8,7 @@ import {
   type ReportZPayload,
   type TicketPayload,
 } from "@/server/domain/print-payload";
+import { getCustomerLoyaltyBalance } from "@/server/services/loyalty";
 import { loadLogoDataUrl, loadLogoRaster } from "@/server/services/logo-raster";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
@@ -39,15 +40,55 @@ function customerQrUrl(): string {
   }
 }
 
+function trimmedName(
+  value: string | null | undefined,
+  max: number,
+): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+function customerReceiptName(customer: {
+  firstName: string | null;
+  lastName: string | null;
+}): string | null {
+  const name = `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim();
+  return name ? name.slice(0, 120) : null;
+}
+
+async function resolveCashierId(
+  db: DbClient,
+  ticketId: string,
+  sessionOpenedBy: string,
+  cashierId?: string | null,
+): Promise<string> {
+  if (cashierId) return cashierId;
+  const collected = await db.auditLog.findFirst({
+    where: {
+      action: "payment.collected",
+      entityType: "Ticket",
+      entityId: ticketId,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { actorId: true },
+  });
+  return collected?.actorId ?? sessionOpenedBy;
+}
+
 export async function buildTicketPrintPayload(
   db: DbClient,
   ticketId: string,
-  options?: { duplicate?: boolean; loyaltyHint?: string | null },
+  options?: {
+    duplicate?: boolean;
+    loyaltyHint?: string | null;
+    cashierId?: string | null;
+  },
 ): Promise<TicketPayload> {
   const ticket = await db.ticket.findUnique({
     where: { id: ticketId },
     include: {
       payments: true,
+      cashSession: { select: { openedBy: true } },
       order: {
         include: {
           lines: { include: { product: { select: { name: true } } } },
@@ -60,13 +101,45 @@ export async function buildTicketPrintPayload(
   }
 
   let customerNumber: string | null = null;
+  let customerName: string | null = null;
+  let loyaltyPoints: number | null = null;
   if (ticket.order.customerId) {
     const customer = await db.customer.findUnique({
       where: { id: ticket.order.customerId },
-      select: { customerNumber: true },
+      select: {
+        customerNumber: true,
+        firstName: true,
+        lastName: true,
+        anonymizedAt: true,
+      },
     });
-    customerNumber = customer?.customerNumber ?? null;
+    if (customer && !customer.anonymizedAt) {
+      customerNumber = customer.customerNumber ?? null;
+      customerName = customerReceiptName(customer);
+      const loyalty = await getCustomerLoyaltyBalance(
+        db,
+        ticket.order.customerId,
+      );
+      loyaltyPoints = loyalty.balance;
+    }
   }
+
+  const cashierId = await resolveCashierId(
+    db,
+    ticket.id,
+    ticket.cashSession.openedBy,
+    options?.cashierId,
+  );
+  const [waiter, cashier] = await Promise.all([
+    db.user.findUnique({
+      where: { id: ticket.order.waiterId },
+      select: { firstName: true },
+    }),
+    db.user.findUnique({
+      where: { id: cashierId },
+      select: { lastName: true },
+    }),
+  ]);
 
   const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
   const [logoRaster, logoDataUrl] = await Promise.all([
@@ -92,6 +165,10 @@ export async function buildTicketPrintPayload(
       reference: p.reference,
     })),
     customerNumber,
+    customerName,
+    loyaltyPoints,
+    waiterFirstName: trimmedName(waiter?.firstName, 60),
+    cashierLastName: trimmedName(cashier?.lastName, 60),
     loyaltyHint: options?.loyaltyHint ?? null,
     qrUrl: customerQrUrl(),
     duplicate: options?.duplicate === true,

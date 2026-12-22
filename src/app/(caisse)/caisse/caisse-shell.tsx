@@ -28,6 +28,7 @@ import {
 } from "@/app/actions/cash";
 import {
   addOrderLineAction,
+  discardEmptyPartyAction,
   listOpenOrdersAction,
   openOrderAction,
   removeDraftLineAction,
@@ -85,6 +86,7 @@ import {
 import { playBillRequestedSound } from "@/lib/ui-sound";
 import { cn } from "@/lib/utils";
 import { shouldRemindBillRequest } from "@/server/domain/bill-alert";
+import { orderHasActiveLines } from "@/server/domain/order-lines";
 import { effectivePartyLabel } from "@/server/domain/party-label";
 import {
   aggregateFloorSummary,
@@ -429,6 +431,7 @@ export function CaisseShell({
       }
       const waiting: WaitingOrder[] = [];
       for (const o of openOrders) {
+        if (!orderHasActiveLines(o.lines)) continue;
         const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
         const totalTtc = activeLines.reduce(
           (sum, l) => sum + l.qty * l.unitPrice,
@@ -869,19 +872,33 @@ export function CaisseShell({
             o.tableId === tableId &&
             (o.status === "OPEN" || o.status === "SENT"),
         );
-        if (parties.length === 0) {
+        for (const empty of parties) {
+          if (orderHasActiveLines(empty.lines)) continue;
+          try {
+            await discardEmptyPartyAction({
+              orderId: empty.id,
+              expectedVersion: empty.version,
+            });
+          } catch {
+            /* a concurrent edit may have filled the party */
+          }
+        }
+        const activeParties = parties.filter((o) =>
+          orderHasActiveLines(o.lines),
+        );
+        if (activeParties.length === 0) {
           createPartyOnTable(tableId, defaultCovers);
           return;
         }
         // Un seul groupe : ouvrir directement (pas de feuille « Groupes »).
-        if (parties.length === 1) {
-          const only = parties[0];
+        if (activeParties.length === 1) {
+          const only = activeParties[0];
           if (only) resumeParty(only);
           return;
         }
         setPartyPickerTableId(tableId);
         setPartyChoices(
-          parties.map((o) => {
+          activeParties.map((o) => {
             const activeLines = o.lines.filter((l) => l.status !== "VOIDED");
             const totalTtc = activeLines.reduce(
               (sum, l) => sum + l.qty * l.unitPrice,
@@ -957,6 +974,13 @@ export function CaisseShell({
   }
 
   function backToFloor() {
+    const current = order;
+    if (current && !orderHasActiveLines(current.lines)) {
+      void discardEmptyPartyAction({
+        orderId: current.id,
+        expectedVersion: current.version,
+      }).catch(() => undefined);
+    }
     setSelectedTableId(null);
     setOrder(null);
     setTicketOpen(false);
@@ -970,6 +994,60 @@ export function CaisseShell({
     setPartyPickerTableId(null);
     setPartyChoices([]);
     void refreshFloorStatuses();
+  }
+
+  async function resumeTableAfterPartyClosed(tableId: string | null) {
+    setTicketOpen(false);
+    if (!tableId) {
+      backToFloor();
+      return;
+    }
+    try {
+      const openOrders = await listOpenOrdersAction({});
+      const parties = openOrders.filter(
+        (item) =>
+          item.tableId === tableId &&
+          (item.status === "OPEN" || item.status === "SENT") &&
+          orderHasActiveLines(item.lines),
+      );
+      if (parties.length === 1 && parties[0]) {
+        resumeParty(parties[0]);
+        void refreshFloorStatuses();
+        return;
+      }
+      if (parties.length > 1) {
+        setOrder(null);
+        setSelectedTableId(tableId);
+        setPartyPickerTableId(tableId);
+        setPartyChoices(
+          parties.map((item) => {
+            const activeLines = item.lines.filter((l) => l.status !== "VOIDED");
+            const totalTtc = activeLines.reduce(
+              (sum, l) => sum + l.qty * l.unitPrice,
+              0,
+            ) as Money;
+            return {
+              id: item.id,
+              partyLabel: effectivePartyLabel(
+                (item as { partyLabel?: string | null }).partyLabel,
+              ),
+              covers: item.covers,
+              totalTtc,
+              status: item.status as PosOrder["status"],
+              billRequested: Boolean(
+                (item as { billRequestedAt?: Date | string | null })
+                  .billRequestedAt,
+              ),
+            };
+          }),
+        );
+        void refreshFloorStatuses();
+        return;
+      }
+    } catch {
+      /* fall through to the floor */
+    }
+    backToFloor();
   }
 
   const FLOAT_PRESETS = [10_000, 25_000, 50_000, 100_000] as const;
@@ -1078,11 +1156,14 @@ export function CaisseShell({
 
     startTransition(async () => {
       try {
-        await removeDraftLineAction({
+        const result = await removeDraftLineAction({
           orderId: previous.id,
           lineId,
           expectedVersion: previous.version,
         });
+        if (result.closed || !orderHasActiveLines(optimistic.lines)) {
+          await resumeTableAfterPartyClosed(previous.tableId);
+        }
       } catch {
         setOrder(previous);
         toast.error(fr.common.error);
@@ -2396,11 +2477,17 @@ export function CaisseShell({
                 reason: "Annulation manager",
                 elevationTokenId: tokenId,
               });
+              const nextLines = order.lines.map((l) =>
+                l.id === voidLineId ? { ...l, status: "VOIDED" as const } : l,
+              );
+              setVoidLineId(null);
+              toast.success(fr.salle.voidLine);
+              if (!orderHasActiveLines(nextLines)) {
+                await resumeTableAfterPartyClosed(order.tableId);
+                return;
+              }
               setOrder((prev) => {
                 if (!prev) return prev;
-                const nextLines = prev.lines.map((l) =>
-                  l.id === voidLineId ? { ...l, status: "VOIDED" as const } : l,
-                );
                 return {
                   ...prev,
                   version: prev.version + 1,
@@ -2408,8 +2495,6 @@ export function CaisseShell({
                   totalTtc: orderLinesTotal(nextLines),
                 };
               });
-              setVoidLineId(null);
-              toast.success(fr.salle.voidLine);
             } catch {
               toast.error(fr.common.error);
             }

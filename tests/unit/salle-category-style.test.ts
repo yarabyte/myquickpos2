@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryTone } from "@/lib/salle-category-style";
+import { categoryTone, categoryToneClass } from "@/lib/salle-category-style";
 
 describe("style des catégories salle", () => {
   it("reconnaît buffets, boissons, bar et plats", () => {
@@ -10,5 +10,13 @@ describe("style des catégories salle", () => {
     expect(categoryTone("Plats")).toBe("food");
     expect(categoryTone("Divers")).toBe("other");
     expect(categoryTone("Barbecue")).toBe("other");
+  });
+
+  it("garde une bordure uniforme sur les tuiles produit", () => {
+    for (const name of ["Buffets", "Boissons", "Bar", "Plats", "Divers"]) {
+      expect(categoryToneClass(categoryTone(name)).tile).not.toMatch(
+        /border-t-/,
+      );
+    }
   });
 });
