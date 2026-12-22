@@ -3,6 +3,16 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ZENO 2 landscape is ~1340×800 physical, often under the 1024px lg breakpoint. */
+@custom-variant salle-split {
+  @media (min-width: 1024px) {
+    @slot;
+  }
+  @media (orientation: landscape) and (min-width: 640px) and (min-height: 400px) {
+    @slot;
+  }
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);

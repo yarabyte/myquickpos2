@@ -8,7 +8,15 @@ import {
   useState,
   useTransition,
 } from "react";
-import { Minus, Plus, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  Lock,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -30,6 +38,7 @@ import { LanHubSettings } from "@/components/app/lan-hub-settings";
 import { OfflineRuntime } from "@/components/app/offline-runtime";
 import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PinPad } from "@/components/app/pin-pad";
+import { CategoryMark } from "@/components/app/category-mark";
 import { ProductTile } from "@/components/app/product-tile";
 import { applyPendingSwUpdate } from "@/components/app/register-pwa";
 import { useIdleLock } from "@/components/app/use-idle-lock";
@@ -69,6 +78,7 @@ import {
   type HubOrder,
   type SalleDraft,
 } from "@/lib/lan-relay-logic";
+import { categoryTone, categoryToneClass } from "@/lib/salle-category-style";
 import { cn } from "@/lib/utils";
 import { fr } from "@/i18n/fr";
 import type { Money } from "@/lib/money";
@@ -529,6 +539,12 @@ export function SalleShell({
       return p.isAvailable;
     });
   }, [products, categoryId, search]);
+
+  const categoryNameById = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const category of categories) names.set(category.id, category.name);
+    return names;
+  }, [categories]);
 
   const selectedTable = tables.find((t) => t.id === selectedTableId);
   const activeItemCount =
@@ -1345,9 +1361,15 @@ export function SalleShell({
 
   if (!unlocked) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
-        <h1 className="text-2xl font-semibold">{restaurantName}</h1>
-        <OfflineRuntime pathLabel={fr.salle.title} className="mb-2" />
+      <main className="flex h-dvh flex-col items-center justify-center gap-3 overflow-y-auto p-3 landscape:gap-2 landscape:p-2">
+        <h1 className="text-2xl font-semibold landscape:text-xl">
+          {restaurantName}
+        </h1>
+        <OfflineRuntime
+          pathLabel={fr.salle.title}
+          className="mb-1"
+          showInstall={false}
+        />
         <LanHubSettings mode="salle" />
         <p className="text-muted-foreground text-sm">{fr.login.pinTitle}</p>
         <PinPad
@@ -1363,7 +1385,7 @@ export function SalleShell({
 
   if (!selectedTableId || !order) {
     return (
-      <main className="flex h-dvh flex-col gap-4 p-4 pb-[env(safe-area-inset-bottom)]">
+      <main className="flex h-dvh flex-col gap-3 p-3 pb-[env(safe-area-inset-bottom)]">
         <header className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-xl font-semibold">{restaurantName}</h1>
@@ -1378,6 +1400,7 @@ export function SalleShell({
               className="h-11"
               onClick={lockTablet}
             >
+              <Lock className="size-4" aria-hidden />
               Verrouiller
             </Button>
           </div>
@@ -1401,8 +1424,8 @@ export function SalleShell({
   }
 
   return (
-    <main className="grid h-dvh grid-cols-1 gap-0 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <section className="border-border flex min-h-0 flex-col gap-3 border-r p-3 pb-24 lg:pb-3">
+    <main className="grid h-dvh grid-cols-1 gap-0 salle-split:grid-cols-[minmax(0,1fr)_minmax(16.5rem,20rem)]">
+      <section className="border-border flex min-h-0 flex-col gap-2 border-r p-2 pb-24 salle-split:pb-2">
         <header className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -1410,6 +1433,7 @@ export function SalleShell({
             className="h-11 px-3"
             onClick={backToFloor}
           >
+            <ArrowLeft className="size-4" aria-hidden />
             {fr.common.back}
           </Button>
           <div className="min-w-0 flex-1">
@@ -1469,6 +1493,7 @@ export function SalleShell({
                 if (selectedTableId) openPartyPicker(selectedTableId);
               }}
             >
+              <Users className="size-4" aria-hidden />
               {fr.salle.switchParty}
             </Button>
           ) : null}
@@ -1479,6 +1504,7 @@ export function SalleShell({
             disabled={pending || !selectedTableId}
             onClick={startNewPartyOnCurrentTable}
           >
+            <Users className="size-4" aria-hidden />
             {fr.salle.newParty}
           </Button>
         </div>
@@ -1508,7 +1534,7 @@ export function SalleShell({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={fr.common.search}
-            className="h-12 pl-10 text-base"
+            className="h-11 pl-10 text-base"
           />
         </div>
 
@@ -1522,35 +1548,41 @@ export function SalleShell({
             role="tab"
             aria-selected={categoryId === ""}
             className={cn(
-              "h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors",
+              "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium whitespace-nowrap transition-colors",
               categoryId === ""
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground hover:text-foreground",
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-muted text-muted-foreground hover:text-foreground",
             )}
             onClick={() => setCategoryId("")}
           >
+            <CategoryMark name="" />
             {fr.salle.allCategories}
           </button>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={categoryId === c.id}
-              className={cn(
-                "h-11 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors",
-                categoryId === c.id
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
-              onClick={() => setCategoryId(c.id)}
-            >
-              {c.name}
-            </button>
-          ))}
+          {categories.map((c) => {
+            const tone = categoryToneClass(categoryTone(c.name));
+            const selected = categoryId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={cn(
+                  "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium whitespace-nowrap transition-colors",
+                  selected
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : tone.chip,
+                )}
+                onClick={() => setCategoryId(c.id)}
+              >
+                <CategoryMark name={c.name} />
+                {c.name}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 xl:grid-cols-4">
+        <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-auto salle-split:grid-cols-2 lg:grid-cols-3">
           {filteredProducts.length === 0 ? (
             <p className="text-muted-foreground col-span-full py-12 text-center text-sm">
               {fr.salle.noProducts}
@@ -1561,6 +1593,7 @@ export function SalleShell({
                 key={p.id}
                 name={p.name}
                 priceTtc={p.priceTtc}
+                categoryName={categoryNameById.get(p.categoryId) ?? p.name}
                 unavailable={pending}
                 onAdd={() => addProduct(p)}
               />
@@ -1579,7 +1612,7 @@ export function SalleShell({
         </div>
       </section>
 
-      <aside className="bg-card hidden min-h-0 flex-col p-4 lg:flex">
+      <aside className="bg-card hidden min-h-0 flex-col p-3 salle-split:flex">
         <OrderTicket
           className="h-full overflow-hidden"
           lines={order.lines}
@@ -1597,10 +1630,11 @@ export function SalleShell({
           <Button
             type="button"
             className={cn(
-              "fixed inset-x-4 z-40 h-14 text-base shadow-lg lg:hidden",
+              "fixed inset-x-3 z-40 h-14 text-base shadow-lg salle-split:hidden",
               "bottom-[max(1rem,env(safe-area-inset-bottom))]",
             )}
           >
+            <ShoppingBag className="size-5" aria-hidden />
             {activeItemCount} {fr.salle.articles} · {order.totalTtc} XAF
           </Button>
         </SheetTrigger>

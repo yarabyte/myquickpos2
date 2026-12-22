@@ -49,7 +49,7 @@ export function PinPad({
   return (
     <div className={cn("mx-auto w-full max-w-xs", className)}>
       <div
-        className="mb-4 flex justify-center gap-2"
+        className="mb-4 flex justify-center gap-2 landscape:mb-2"
         aria-live="polite"
         aria-label={`PIN, ${value.length} chiffres saisis`}
       >
@@ -63,7 +63,7 @@ export function PinPad({
           />
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-3 landscape:gap-2">
         {KEYS.map((key, index) => {
           if (key === "") {
             return <span key={`empty-${index}`} />;
@@ -74,7 +74,7 @@ export function PinPad({
               type="button"
               variant="secondary"
               disabled={disabled}
-              className="h-16 min-h-16 text-2xl tabular-nums"
+              className="h-16 min-h-16 text-2xl tabular-nums landscape:h-12 landscape:min-h-12 landscape:text-xl"
               onClick={() => {
                 press(key);
               }}

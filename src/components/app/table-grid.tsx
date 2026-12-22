@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Bell, Circle, Receipt, UtensilsCrossed } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fr } from "@/i18n/fr";
 import { MoneyDisplay } from "@/components/app/money-display";
@@ -39,6 +40,20 @@ function statusLabel(status: TableStatus): string {
   }
 }
 
+function StatusIcon({ status }: { status: TableStatus }) {
+  const className = "size-4 shrink-0";
+  switch (status) {
+    case "FREE":
+      return <Circle className={className} aria-hidden />;
+    case "OCCUPIED":
+      return <UtensilsCrossed className={className} aria-hidden />;
+    case "AT_CASHIER":
+      return <Receipt className={className} aria-hidden />;
+    case "BILL_REQUESTED":
+      return <Bell className={className} aria-hidden />;
+  }
+}
+
 export function TableGrid({ tables, onSelect, className }: TableGridProps) {
   return (
     <PhaseGrid {...(className !== undefined ? { className } : {})}>
@@ -67,7 +82,7 @@ export function TableGrid({ tables, onSelect, className }: TableGridProps) {
               onSelect(table.id);
             }}
             className={cn(
-              "flex min-h-[6.5rem] flex-col items-start justify-between gap-1 rounded-xl border p-4 text-left transition-colors",
+              "flex min-h-[5.75rem] flex-col items-start justify-between gap-1 rounded-xl border p-3 text-left transition-colors",
               "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
               table.status === "FREE" &&
                 "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70",
@@ -100,7 +115,7 @@ export function TableGrid({ tables, onSelect, className }: TableGridProps) {
             <div className="mt-auto w-full space-y-1">
               <p
                 className={cn(
-                  "text-xs font-semibold leading-tight",
+                  "flex items-center gap-1 text-xs font-semibold leading-tight",
                   table.status === "FREE" && "font-medium",
                   table.status === "OCCUPIED" && "text-primary",
                   (table.status === "AT_CASHIER" ||
@@ -108,6 +123,7 @@ export function TableGrid({ tables, onSelect, className }: TableGridProps) {
                     "text-foreground",
                 )}
               >
+                <StatusIcon status={table.status} />
                 {statusLabel(table.status)}
                 {table.status === "AT_CASHIER" ||
                 table.status === "BILL_REQUESTED"
@@ -142,7 +158,7 @@ function PhaseGrid({
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
+        "grid grid-cols-2 gap-2 sm:grid-cols-3 salle-split:grid-cols-4 xl:grid-cols-5",
         className,
       )}
     >
