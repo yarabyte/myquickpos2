@@ -37,6 +37,7 @@ export default defineConfig({
         "src/server/domain/order-lines.ts",
         "src/server/domain/split-bill.ts",
         "src/server/domain/receipt-html.ts",
+        "src/server/domain/report-z.ts",
       ],
       thresholds: {
         lines: 80,

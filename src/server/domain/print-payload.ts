@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fillReportZMethods } from "@/server/domain/report-z";
 
 export const PrintJobKind = {
   RECEIPT: "RECEIPT",
@@ -79,11 +80,17 @@ export const reportZPayloadSchema = z
   .object({
     restaurantName: z.string().min(1).max(120),
     legalName: z.string().max(200).optional(),
+    niu: z.string().max(50).optional(),
+    address: z.string().max(300).optional(),
     sessionId: z.string().min(1).max(80),
     openedAt: z.string().min(1).max(40),
     closedAt: z.string().min(1).max(40).optional(),
+    openedByName: z.string().max(80).optional(),
+    closedByName: z.string().max(80).optional(),
     openingFloat: z.number().int(),
     ticketCount: z.number().int().nonnegative(),
+    totalHt: z.number().int().optional(),
+    totalVat: z.number().int().optional(),
     totalTtc: z.number().int(),
     discountTotal: z.number().int(),
     voidLineCount: z.number().int().nonnegative(),
@@ -253,8 +260,12 @@ export function assembleReportZPayload(input: {
   sessionId: string;
   openedAt: string;
   closedAt?: string | null;
+  openedByName?: string | null;
+  closedByName?: string | null;
   openingFloat: number;
   ticketCount: number;
+  totalHt?: number | null;
+  totalVat?: number | null;
   totalTtc: number;
   discountTotal: number;
   voidLineCount: number;
@@ -272,23 +283,38 @@ export function assembleReportZPayload(input: {
     totalTtc: input.totalTtc,
     discountTotal: input.discountTotal,
     voidLineCount: input.voidLineCount,
-    byMethod: input.byMethod,
+    byMethod: fillReportZMethods(input.byMethod),
     expectedCash: input.expectedCash,
   };
   if (input.branding.legalName) {
     payload.legalName = input.branding.legalName.slice(0, 200);
   }
+  if (input.branding.niu) {
+    payload.niu = input.branding.niu.slice(0, 50);
+  }
+  if (input.branding.address) {
+    payload.address = input.branding.address.slice(0, 300);
+  }
   if (input.closedAt) {
     payload.closedAt = input.closedAt;
+  }
+  if (input.openedByName) {
+    payload.openedByName = input.openedByName.slice(0, 80);
+  }
+  if (input.closedByName) {
+    payload.closedByName = input.closedByName.slice(0, 80);
+  }
+  if (input.totalHt !== undefined && input.totalHt !== null) {
+    payload.totalHt = input.totalHt;
+  }
+  if (input.totalVat !== undefined && input.totalVat !== null) {
+    payload.totalVat = input.totalVat;
   }
   if (input.countedCash !== undefined && input.countedCash !== null) {
     payload.countedCash = input.countedCash;
   }
   if (input.variance !== undefined && input.variance !== null) {
     payload.variance = input.variance;
-  }
-  if (input.branding.receiptFooter) {
-    payload.footer = input.branding.receiptFooter.slice(0, 500);
   }
   return reportZPayloadSchema.parse(payload);
 }

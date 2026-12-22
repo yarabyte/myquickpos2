@@ -36,11 +36,17 @@ export type TicketPayload = {
 export type ReportZPayload = {
   restaurantName: string;
   legalName?: string;
+  niu?: string;
+  address?: string;
   sessionId: string;
   openedAt: string;
   closedAt?: string;
+  openedByName?: string;
+  closedByName?: string;
   openingFloat: number;
   ticketCount: number;
+  totalHt?: number;
+  totalVat?: number;
   totalTtc: number;
   discountTotal: number;
   voidLineCount: number;
@@ -50,6 +56,69 @@ export type ReportZPayload = {
   variance?: number | null;
   footer?: string;
 };
+
+const REPORT_Z_METHODS = [
+  "CASH",
+  "CARD",
+  "ORANGE_MONEY",
+  "MTN_MOMO",
+  "VOUCHER",
+  "LOYALTY",
+  "COMPANY_ACCOUNT",
+] as const;
+
+const REPORT_Z_METHOD_LABELS: Record<
+  (typeof REPORT_Z_METHODS)[number],
+  string
+> = {
+  CASH: "Especes",
+  CARD: "Carte",
+  ORANGE_MONEY: "Orange Money",
+  MTN_MOMO: "MTN MoMo",
+  VOUCHER: "Bon prepaye",
+  LOYALTY: "Fidelite",
+  COMPANY_ACCOUNT: "Compte entreprise",
+};
+
+function formatDoualaDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Africa/Douala",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function sessionRef(sessionId: string): string {
+  return sessionId.length <= 8 ? sessionId : sessionId.slice(-6);
+}
+
+function reportZMethodLabel(method: string): string {
+  return method in REPORT_Z_METHOD_LABELS
+    ? REPORT_Z_METHOD_LABELS[method as (typeof REPORT_Z_METHODS)[number]]
+    : method;
+}
+
+function orderedReportZMethods(
+  byMethod: Record<string, number>,
+): Array<{ method: string; amount: number }> {
+  const seen = new Set<string>();
+  const rows: Array<{ method: string; amount: number }> = [];
+  for (const method of REPORT_Z_METHODS) {
+    seen.add(method);
+    rows.push({ method, amount: byMethod[method] ?? 0 });
+  }
+  for (const [method, amount] of Object.entries(byMethod)) {
+    if (seen.has(method)) continue;
+    rows.push({ method, amount });
+  }
+  return rows;
+}
 
 function encode(text: string): Uint8Array {
   return new TextEncoder().encode(text);
@@ -198,31 +267,64 @@ export function renderReportZ(payload: ReportZPayload): Buffer {
   sink.pushText("*** RAPPORT Z ***\n");
   sink.pushText(`${payload.restaurantName}\n`);
   if (payload.legalName) sink.pushText(`${payload.legalName}\n`);
+  if (payload.address) sink.pushText(`${payload.address}\n`);
+  if (payload.niu) sink.pushText(`NIU: ${payload.niu}\n`);
   sink.push(ESC, 0x61, 0);
-  sink.pushText(`Session ${payload.sessionId.slice(0, 12)}\n`);
-  sink.pushText(`Ouverture ${payload.openedAt}\n`);
-  if (payload.closedAt) sink.pushText(`Cloture ${payload.closedAt}\n`);
+  sink.pushText(
+    `${padLine("Ouverture", formatDoualaDateTime(payload.openedAt))}\n`,
+  );
+  if (payload.closedAt) {
+    sink.pushText(
+      `${padLine("Cloture", formatDoualaDateTime(payload.closedAt))}\n`,
+    );
+  }
+  sink.pushText(`${padLine("Ref.", sessionRef(payload.sessionId))}\n`);
+  if (payload.openedByName) {
+    sink.pushText(`${padLine("Ouverte par", payload.openedByName)}\n`);
+  }
+  if (payload.closedByName) {
+    sink.pushText(`${padLine("Cloturee par", payload.closedByName)}\n`);
+  }
   sink.pushText("-".repeat(WIDTH) + "\n");
-  sink.pushText(`${padLine("Fond", money(payload.openingFloat))}\n`);
+  sink.pushText("VENTES\n");
   sink.pushText(`${padLine("Tickets", String(payload.ticketCount))}\n`);
-  sink.pushText(`${padLine("CA TTC", money(payload.totalTtc))}\n`);
+  if (payload.totalHt != null) {
+    sink.pushText(`${padLine("Total HT", money(payload.totalHt))}\n`);
+  }
+  if (payload.totalVat != null) {
+    sink.pushText(`${padLine("TVA", money(payload.totalVat))}\n`);
+  }
+  sink.pushText(`${padLine("Total TTC", money(payload.totalTtc))}\n`);
   sink.pushText(`${padLine("Remises", money(payload.discountTotal))}\n`);
   sink.pushText(`${padLine("Annulations", String(payload.voidLineCount))}\n`);
   sink.pushText("-".repeat(WIDTH) + "\n");
-  for (const [method, amount] of Object.entries(payload.byMethod)) {
-    sink.pushText(`${padLine(method, money(amount))}\n`);
+  sink.pushText("ENCAISSEMENTS\n");
+  for (const entry of orderedReportZMethods(payload.byMethod)) {
+    sink.pushText(
+      `${padLine(reportZMethodLabel(entry.method), money(entry.amount))}\n`,
+    );
   }
   sink.pushText("-".repeat(WIDTH) + "\n");
-  sink.pushText(`${padLine("Esp. attendu", money(payload.expectedCash))}\n`);
+  sink.pushText("CONTROLE ESPECES\n");
+  sink.pushText(`${padLine("Fond", money(payload.openingFloat))}\n`);
+  sink.pushText(
+    `${padLine("Especes encaissees", money(payload.byMethod.CASH ?? 0))}\n`,
+  );
+  sink.pushText(
+    `${padLine("Especes attendues", money(payload.expectedCash))}\n`,
+  );
   if (payload.countedCash != null) {
-    sink.pushText(`${padLine("Esp. compte", money(payload.countedCash))}\n`);
+    sink.pushText(
+      `${padLine("Especes comptees", money(payload.countedCash))}\n`,
+    );
   }
   if (payload.variance != null) {
     sink.push(ESC, 0x45, 1);
     sink.pushText(`${padLine("Ecart", money(payload.variance))}\n`);
     sink.push(ESC, 0x45, 0);
   }
-  if (payload.footer) sink.pushText(`\n${payload.footer}\n`);
+  sink.push(ESC, 0x61, 1);
+  sink.pushText("\nDocument interne - cloture de caisse\n");
   sink.pushText("\n\n");
   sink.push(GS, 0x56, 0);
   return flush(sink);

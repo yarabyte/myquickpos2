@@ -210,6 +210,20 @@ export async function buildVoucherPrintPayload(
   });
 }
 
+async function staffDisplayName(
+  db: DbClient,
+  userId: string | null | undefined,
+): Promise<string | null> {
+  if (!userId) return null;
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { firstName: true, lastName: true },
+  });
+  if (!user) return null;
+  const name = `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim();
+  return name ? name.slice(0, 80) : null;
+}
+
 export async function buildReportZPrintPayload(
   db: DbClient,
   report: {
@@ -218,6 +232,8 @@ export async function buildReportZPrintPayload(
     closedAt?: Date | string | null;
     openingFloat: number;
     ticketCount: number;
+    totalHt?: number;
+    totalVat?: number;
     totalTtc: number;
     discountTotal: number;
     voidLineCount: number;
@@ -225,18 +241,46 @@ export async function buildReportZPrintPayload(
     expectedCash: number;
     countedCash?: number | null;
     variance?: number | null;
+    openedBy?: string | null;
+    closedBy?: string | null;
   },
 ): Promise<ReportZPayload> {
   const { branding } = await loadBranding(db);
   const toIso = (d: Date | string) =>
     typeof d === "string" ? d : d.toISOString();
+  const session = await db.cashSession.findUnique({
+    where: { id: report.sessionId },
+    select: {
+      openedBy: true,
+      closedBy: true,
+      tickets: { select: { totalHt: true, totalVat: true } },
+    },
+  });
+  const openedByName = await staffDisplayName(
+    db,
+    report.openedBy ?? session?.openedBy,
+  );
+  const closedByName = await staffDisplayName(
+    db,
+    report.closedBy ?? session?.closedBy,
+  );
+  const totalHt =
+    report.totalHt ??
+    session?.tickets.reduce((sum, ticket) => sum + ticket.totalHt, 0);
+  const totalVat =
+    report.totalVat ??
+    session?.tickets.reduce((sum, ticket) => sum + ticket.totalVat, 0);
   return assembleReportZPayload({
     branding,
     sessionId: report.sessionId,
     openedAt: toIso(report.openedAt),
     closedAt: report.closedAt ? toIso(report.closedAt) : null,
+    openedByName,
+    closedByName,
     openingFloat: report.openingFloat,
     ticketCount: report.ticketCount,
+    totalHt: totalHt ?? null,
+    totalVat: totalVat ?? null,
     totalTtc: report.totalTtc,
     discountTotal: report.discountTotal,
     voidLineCount: report.voidLineCount,

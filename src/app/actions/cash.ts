@@ -146,6 +146,8 @@ export const closeCashSessionAction = createAction({
           closedAt: closed.closedAt,
           openingFloat: closed.openingFloat,
           ticketCount: closed.reportZ.ticketCount,
+          totalHt: closed.reportZ.totalHt,
+          totalVat: closed.reportZ.totalVat,
           totalTtc: closed.reportZ.totalTtc,
           discountTotal: closed.reportZ.discountTotal,
           voidLineCount: closed.reportZ.voidLineCount,
@@ -153,6 +155,8 @@ export const closeCashSessionAction = createAction({
           expectedCash: closed.reportZ.expectedCash,
           countedCash: closed.countedCash,
           variance: closed.variance,
+          openedBy: closed.reportZ.openedBy,
+          closedBy: closed.reportZ.closedBy,
         });
         return {
           ok: true,

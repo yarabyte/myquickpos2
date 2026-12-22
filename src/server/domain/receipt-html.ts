@@ -5,6 +5,13 @@ import type {
   ReportZPayload,
   TicketPayload,
 } from "@/server/domain/print-payload";
+import {
+  cashCollectedFromReport,
+  formatDoualaDateTime,
+  orderedReportZMethods,
+  paymentMethodLabel,
+  sessionRef,
+} from "@/server/domain/report-z";
 
 function escapeHtml(value: string): string {
   return value
@@ -90,30 +97,62 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
 }
 
 function reportZHtml(payload: ReportZPayload): string {
-  const methods = Object.entries(payload.byMethod)
-    .map(([method, amount]) => row(method, formatXaf(amount)))
+  const methods = orderedReportZMethods(payload.byMethod)
+    .map((entry) =>
+      row(paymentMethodLabel(entry.method), formatXaf(entry.amount)),
+    )
     .join("");
   return `
     <h1>${escapeHtml(payload.restaurantName)}</h1>
+    ${payload.legalName ? `<p>${escapeHtml(payload.legalName)}</p>` : ""}
+    ${payload.address ? `<p>${escapeHtml(payload.address)}</p>` : ""}
+    ${payload.niu ? `<p>NIU ${escapeHtml(payload.niu)}</p>` : ""}
     <p class="dup">${escapeHtml(fr.receipt.reportZ)}</p>
-    <p>Session ${escapeHtml(payload.sessionId)}</p>
-    ${row("Tickets", String(payload.ticketCount))}
-    ${row("Fond", formatXaf(payload.openingFloat))}
-    ${row("Total TTC", formatXaf(payload.totalTtc))}
-    ${row("Remises", formatXaf(payload.discountTotal))}
+    ${row(fr.receipt.openedAt, formatDoualaDateTime(payload.openedAt))}
+    ${
+      payload.closedAt
+        ? row(fr.receipt.closedAt, formatDoualaDateTime(payload.closedAt))
+        : ""
+    }
+    ${row(fr.receipt.sessionRef, sessionRef(payload.sessionId))}
+    ${
+      payload.openedByName ? row(fr.receipt.openedBy, payload.openedByName) : ""
+    }
+    ${
+      payload.closedByName ? row(fr.receipt.closedBy, payload.closedByName) : ""
+    }
+    <p class="section">${escapeHtml(fr.receipt.sales)}</p>
+    ${row(fr.receipt.tickets, String(payload.ticketCount))}
+    ${
+      payload.totalHt !== undefined
+        ? row(fr.receipt.totalHt, formatXaf(payload.totalHt))
+        : ""
+    }
+    ${
+      payload.totalVat !== undefined
+        ? row(fr.receipt.totalVat, formatXaf(payload.totalVat))
+        : ""
+    }
+    ${row(fr.receipt.totalTtc, formatXaf(payload.totalTtc))}
+    ${row(fr.receipt.discounts, formatXaf(payload.discountTotal))}
+    ${row(fr.receipt.voids, String(payload.voidLineCount))}
+    <p class="section">${escapeHtml(fr.receipt.payments)}</p>
     ${methods}
-    ${row("Espèces attendues", formatXaf(payload.expectedCash))}
+    <p class="section">${escapeHtml(fr.receipt.cashControl)}</p>
+    ${row(fr.receipt.openingFloat, formatXaf(payload.openingFloat))}
+    ${row(fr.receipt.cashCollected, formatXaf(cashCollectedFromReport(payload.byMethod)))}
+    ${row(fr.receipt.expectedCash, formatXaf(payload.expectedCash))}
     ${
       payload.countedCash !== undefined && payload.countedCash !== null
-        ? row("Espèces comptées", formatXaf(payload.countedCash))
+        ? row(fr.receipt.countedCash, formatXaf(payload.countedCash))
         : ""
     }
     ${
       payload.variance !== undefined && payload.variance !== null
-        ? row("Écart", formatXaf(payload.variance))
+        ? row(fr.receipt.variance, formatXaf(payload.variance))
         : ""
     }
-    ${payload.footer ? `<p class="footer">${escapeHtml(payload.footer)}</p>` : ""}
+    <p class="footer">${escapeHtml(fr.receipt.internalDoc)}</p>
   `;
 }
 
@@ -134,6 +173,7 @@ export function buildPrintHtml(instruction: PrintInstruction): string {
     h1 { font-size: 16px; text-align: center; margin: 0 0 6px; }
     p { margin: 2px 0; text-align: center; }
     .dup { font-weight: 700; letter-spacing: 0.08em; }
+    .section { font-weight: 700; text-align: left; margin: 8px 0 2px; }
     .line, .row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
     hr { border: 0; border-top: 1px dashed #000; }
     .footer { margin-top: 8px; }

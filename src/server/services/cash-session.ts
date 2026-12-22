@@ -25,12 +25,16 @@ async function aggregateSession(db: PrismaClient, sessionId: string) {
 
   const byMethod = new Map<PaymentMethod, number>();
   let ticketCount = 0;
+  let totalHt = 0;
+  let totalVat = 0;
   let totalTtc = 0;
   let discountTotal = 0;
   let voidLineCount = 0;
 
   for (const ticket of session.tickets) {
     ticketCount += 1;
+    totalHt += ticket.totalHt;
+    totalVat += ticket.totalVat;
     totalTtc += ticket.totalTtc;
     for (const payment of ticket.payments) {
       byMethod.set(
@@ -53,6 +57,8 @@ async function aggregateSession(db: PrismaClient, sessionId: string) {
   return {
     session,
     ticketCount,
+    totalHt,
+    totalVat,
     totalTtc,
     discountTotal,
     voidLineCount,
@@ -127,12 +133,7 @@ export async function closeSession(
         session.openingFloat + (cashPayments._sum.amount ?? 0);
       const variance = input.countedCash - expectedCash;
 
-      const reportZ = await buildReportZ(
-        tx as unknown as PrismaClient,
-        input.sessionId,
-      );
-
-      const closed = await tx.cashSession.update({
+      await tx.cashSession.update({
         where: { id: input.sessionId },
         data: {
           closedBy: input.closedBy,
@@ -140,8 +141,17 @@ export async function closeSession(
           countedCash: input.countedCash,
           expectedCash,
           variance,
-          reportZJson: reportZ,
         },
+      });
+
+      const reportZ = await buildReportZ(
+        tx as unknown as PrismaClient,
+        input.sessionId,
+      );
+
+      const closed = await tx.cashSession.update({
+        where: { id: input.sessionId },
+        data: { reportZJson: reportZ },
       });
 
       posEvents.publish({
@@ -179,6 +189,8 @@ export async function buildReportX(db: PrismaClient, sessionId: string) {
     openedAt: agg.session.openedAt,
     openingFloat: agg.session.openingFloat,
     ticketCount: agg.ticketCount,
+    totalHt: agg.totalHt,
+    totalVat: agg.totalVat,
     totalTtc: agg.totalTtc,
     discountTotal: agg.discountTotal,
     voidLineCount: agg.voidLineCount,
@@ -207,6 +219,8 @@ export async function buildReportZ(db: PrismaClient, sessionId: string) {
     closedAt: agg.session.closedAt,
     openingFloat: agg.session.openingFloat,
     ticketCount: agg.ticketCount,
+    totalHt: agg.totalHt,
+    totalVat: agg.totalVat,
     totalTtc: agg.totalTtc,
     discountTotal: agg.discountTotal,
     voidLineCount: agg.voidLineCount,
@@ -214,5 +228,7 @@ export async function buildReportZ(db: PrismaClient, sessionId: string) {
     expectedCash: agg.expectedCash,
     countedCash: agg.session.countedCash,
     variance: agg.session.variance,
+    openedBy: agg.session.openedBy,
+    closedBy: agg.session.closedBy,
   };
 }

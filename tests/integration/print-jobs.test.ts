@@ -297,6 +297,8 @@ describe("print jobs", () => {
       closedAt: closed.closedAt,
       openingFloat: closed.openingFloat,
       ticketCount: closed.reportZ.ticketCount,
+      totalHt: closed.reportZ.totalHt,
+      totalVat: closed.reportZ.totalVat,
       totalTtc: closed.reportZ.totalTtc,
       discountTotal: closed.reportZ.discountTotal,
       voidLineCount: closed.reportZ.voidLineCount,
@@ -311,5 +313,15 @@ describe("print jobs", () => {
     });
     expect(job?.ticketId).toBeNull();
     expect(job?.kind).toBe(PrintJobKind.REPORT_Z);
+    const payload = job?.payload as {
+      byMethod?: Record<string, number>;
+      openedByName?: string;
+      closedByName?: string;
+      footer?: string;
+    };
+    expect(payload.byMethod?.CASH).toBeGreaterThan(0);
+    expect(payload.openedByName).toBeTruthy();
+    expect(payload.closedByName).toBeTruthy();
+    expect(payload.footer).toBeUndefined();
   });
 });

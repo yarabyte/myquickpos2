@@ -113,6 +113,10 @@ describe("print-payload", () => {
     });
     expect(z.ticketCount).toBe(3);
     expect(z.byMethod.CASH).toBe(20_000);
+    expect(z.byMethod.ORANGE_MONEY).toBe(0);
+    expect(z.niu).toBe("M0123");
+    expect(z.address).toBe("Akwa");
+    expect(z.footer).toBeUndefined();
   });
 
   it("détecte les espèces dans les paiements", () => {

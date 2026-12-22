@@ -44,26 +44,51 @@ describe("buildPrintHtml", () => {
     expect(html).toContain("DUPLICATA");
   });
 
-  it("rend un rapport Z", () => {
+  it("rend un rapport Z lisible, sans pied de ticket client", () => {
     const html = buildPrintHtml({
       printJobId: "j3",
       kind: PrintJobKind.REPORT_Z,
       openDrawer: false,
       payload: {
         restaurantName: "O Jamila",
-        sessionId: "sess-1",
-        openedAt: "2026-12-13T08:00:00.000Z",
-        openingFloat: 10000,
-        ticketCount: 4,
-        totalTtc: 25000,
+        legalName: "O Jamila SARL",
+        niu: "M123",
+        address: "Douala",
+        sessionId: "cmxyzap6q000e16015ahrydac",
+        openedAt: "2026-12-22T17:04:00.000Z",
+        closedAt: "2026-12-22T18:01:00.000Z",
+        openedByName: "Awa Ngo",
+        closedByName: "Paul Mbarga",
+        openingFloat: 50000,
+        ticketCount: 5,
+        totalHt: 21384,
+        totalVat: 4116,
+        totalTtc: 25500,
         discountTotal: 0,
-        voidLineCount: 0,
-        byMethod: { CASH: 25000 },
-        expectedCash: 35000,
+        voidLineCount: 1,
+        byMethod: { CASH: 25500 },
+        expectedCash: 75500,
+        countedCash: 75500,
+        variance: 0,
+        footer: "Merci de votre visite visitez www.ojamila.com",
       },
     });
     expect(html).toContain("Rapport Z");
-    expect(html).toContain("25\u00a0000 XAF");
+    expect(html).toContain("O Jamila SARL");
+    expect(html).toContain("NIU M123");
+    expect(html).toContain("22/12/2026 18:04");
+    expect(html).toContain("22/12/2026 19:01");
+    expect(html).toContain("hrydac");
+    expect(html).not.toContain("cmxyzap6q000e16015ahrydac");
+    expect(html).toContain("Awa Ngo");
+    expect(html).toContain("Paul Mbarga");
+    expect(html).toContain("Espèces");
+    expect(html).not.toContain(">CASH<");
+    expect(html).toContain("Orange Money");
+    expect(html).toContain("Annulations");
+    expect(html).toContain("25\u00a0500 XAF");
+    expect(html).toContain("Document interne");
+    expect(html).not.toContain("Merci de votre visite");
   });
 
   it("affiche les mentions fiscales et un écart négatif", () => {
@@ -123,7 +148,8 @@ describe("buildPrintHtml", () => {
       },
     });
     expect(z).toContain("-500");
-    expect(z).toContain("Fin");
+    expect(z).toContain("Document interne");
+    expect(z).not.toContain("Fin");
   });
 
   it("affiche le logo du ticket quand la data URL est sûre", () => {

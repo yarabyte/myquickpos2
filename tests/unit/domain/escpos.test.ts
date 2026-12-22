@@ -30,22 +30,37 @@ describe("escpos render", () => {
     expect(buf.includes(Buffer.from([0x1d, 0x28, 0x6b]))).toBe(true);
   });
 
-  it("rend un rapport Z", () => {
+  it("rend un rapport Z structure", () => {
     const buf = renderReportZ({
-      restaurantName: "Test",
-      sessionId: "abc",
-      openedAt: "2026-01-01",
-      openingFloat: 0,
-      ticketCount: 1,
-      totalTtc: 1000,
+      restaurantName: "O Jamila",
+      legalName: "O Jamila SARL",
+      sessionId: "cmxyzap6q000e16015ahrydac",
+      openedAt: "2026-12-22T17:04:00.000Z",
+      closedAt: "2026-12-22T18:01:00.000Z",
+      openedByName: "Awa Ngo",
+      closedByName: "Paul Mbarga",
+      openingFloat: 50000,
+      ticketCount: 5,
+      totalHt: 21384,
+      totalVat: 4116,
+      totalTtc: 25500,
       discountTotal: 0,
-      voidLineCount: 0,
-      byMethod: { CASH: 1000 },
-      expectedCash: 1000,
-      countedCash: 1000,
+      voidLineCount: 1,
+      byMethod: { CASH: 25500 },
+      expectedCash: 75500,
+      countedCash: 75500,
       variance: 0,
+      footer: "Merci de votre visite",
     });
-    expect(buf.toString("latin1")).toContain("RAPPORT Z");
+    const text = buf.toString("utf8");
+    expect(text).toContain("RAPPORT Z");
+    expect(text).toContain("22/12/2026 18:04");
+    expect(text).toContain("hrydac");
+    expect(text).toContain("Especes");
+    expect(text).toContain("Annulations");
+    expect(text).toContain("Document interne");
+    expect(text).not.toContain("Merci de votre visite");
+    expect(text).not.toContain("CASH");
   });
 
   it("ouvre le tiroir via ESC p", () => {
