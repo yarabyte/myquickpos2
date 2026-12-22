@@ -781,7 +781,9 @@ export const fr = {
     installHint:
       "Ajoutez cette page à l’écran d’accueil pour un usage hors ligne.",
     installHintAndroid:
-      "Installez le raccourci : l’icône ouvrira directement cet écran.",
+      "Installez l’application : l’icône ouvre cet écran sans la barre du navigateur.",
+    installHintAndroidMenu:
+      "Si le bouton Installer n’apparaît pas : menu Chrome ⋮, puis « Installer l’application ».",
     installHintIos:
       "Sur iPhone ou iPad : touchez Partager, puis « Sur l’écran d’accueil ».",
     installIosShare: "Partager → Sur l’écran d’accueil",

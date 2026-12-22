@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { InstallGuide } from "@/components/app/install-guide";
 import { LoginForm } from "@/components/app/login-form";
 import { prisma } from "@/lib/db";
 import { fr } from "@/i18n/fr";
@@ -25,6 +26,9 @@ export default async function LoginPage() {
         ) : (
           <p className="text-destructive text-sm">{fr.login.noDeviceDev}</p>
         )}
+      </div>
+      <div className="w-full max-w-md">
+        <InstallGuide pathLabel={fr.login.title} />
       </div>
       <LoginForm initialTab={device ? "pin" : "otp"} />
     </main>

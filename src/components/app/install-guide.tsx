@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { fr } from "@/i18n/fr";
 import {
   detectInstallPlatform,
+  ensureInstallPromptCapture,
+  getDeferredInstallPrompt,
   isStandaloneDisplay,
+  promptInstall,
+  subscribeInstallPrompt,
+  type BeforeInstallPromptEvent,
   type InstallPlatform,
 } from "@/lib/pwa-install";
-
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
 
 type Props = {
   pathLabel: string;
@@ -27,24 +27,21 @@ export function InstallGuide({ pathLabel }: Props) {
   const [platform, setPlatform] = useState<InstallPlatform>("other");
 
   useEffect(() => {
-    const isStandalone = isStandaloneDisplay({
-      matchMediaStandalone: window.matchMedia("(display-mode: standalone)")
-        .matches,
-      navigatorStandalone:
-        (navigator as Navigator & { standalone?: boolean }).standalone === true,
-    });
-    const nextPlatform = detectInstallPlatform(navigator.userAgent);
-    queueMicrotask(() => {
+    ensureInstallPromptCapture();
+    const sync = () => {
+      const isStandalone = isStandaloneDisplay({
+        matchMediaStandalone: window.matchMedia("(display-mode: standalone)")
+          .matches,
+        navigatorStandalone:
+          (navigator as Navigator & { standalone?: boolean }).standalone ===
+          true,
+      });
       setStandalone(isStandalone);
-      setPlatform(nextPlatform);
-    });
-
-    const onBip = (e: Event) => {
-      e.preventDefault();
-      setDeferred(e as BeforeInstallPromptEvent);
+      setPlatform(detectInstallPlatform(navigator.userAgent));
+      setDeferred(getDeferredInstallPrompt());
     };
-    window.addEventListener("beforeinstallprompt", onBip);
-    return () => window.removeEventListener("beforeinstallprompt", onBip);
+    queueMicrotask(sync);
+    return subscribeInstallPrompt(sync);
   }, []);
 
   if (standalone) return null;
@@ -52,22 +49,27 @@ export function InstallGuide({ pathLabel }: Props) {
   const hint =
     platform === "ios"
       ? fr.offline.installHintIos
-      : deferred || platform === "android"
+      : platform === "android"
         ? fr.offline.installHintAndroid
         : fr.offline.installHint;
 
   return (
-    <div className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-2 text-sm">
+    <div className="border-border bg-muted/40 w-full rounded-md border border-dashed px-3 py-2 text-sm">
       <p className="font-medium">
         {fr.offline.installTitle.replace("{path}", pathLabel)}
       </p>
       <p className="text-muted-foreground mt-1">{hint}</p>
+      {platform === "android" && !deferred ? (
+        <p className="text-muted-foreground mt-1">
+          {fr.offline.installHintAndroidMenu}
+        </p>
+      ) : null}
       {deferred ? (
         <Button
-          className="mt-2"
-          size="sm"
+          className="mt-2 h-11"
+          type="button"
           onClick={() => {
-            void deferred.prompt().then(() => setDeferred(null));
+            void promptInstall();
           }}
         >
           <Download className="size-4" aria-hidden />

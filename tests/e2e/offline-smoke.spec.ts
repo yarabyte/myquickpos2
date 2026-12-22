@@ -40,4 +40,15 @@ test.describe("PWA / hors ligne (smoke)", () => {
     expect(res.ok()).toBeTruthy();
     expect(res.headers()["content-type"]).toContain("image/png");
   });
+
+  test("la connexion propose l’installation de l’application", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await expect(page.getByText("Installer Connexion staff")).toBeVisible();
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+      "href",
+      "/api/manifest",
+    );
+  });
 });

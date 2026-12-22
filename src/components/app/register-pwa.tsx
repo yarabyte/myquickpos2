@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { fr } from "@/i18n/fr";
+import { ensureInstallPromptCapture } from "@/lib/pwa-install";
 
 declare global {
   interface Window {
@@ -18,6 +19,7 @@ export function RegisterPwa() {
   const registered = useRef(false);
 
   useEffect(() => {
+    ensureInstallPromptCapture();
     if (registered.current) return;
     if (!("serviceWorker" in navigator)) return;
 
