@@ -192,4 +192,29 @@ describe("buildPrintHtml", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("javascript:");
   });
+
+  it("rend une addition sans numéro fiscal ni paiements", () => {
+    const html = buildPrintHtml({
+      printJobId: "j8",
+      kind: PrintJobKind.ADDITION,
+      openDrawer: false,
+      payload: {
+        restaurantName: "O Jamila",
+        addition: true,
+        tableLabel: "Table 3 · Groupe 1",
+        lines: [{ qty: 1, name: "Buffet", unitPrice: 5000, total: 5000 }],
+        totalHt: 4193,
+        totalVat: 807,
+        totalTtc: 5000,
+        payments: [],
+        customerName: "Ada",
+      },
+    });
+    expect(html).toContain("ADDITION");
+    expect(html).toContain("À régler");
+    expect(html).toContain("Table 3 · Groupe 1");
+    expect(html).toContain("Ada");
+    expect(html).not.toContain("Ticket n°");
+    expect(html).not.toContain("CASH");
+  });
 });

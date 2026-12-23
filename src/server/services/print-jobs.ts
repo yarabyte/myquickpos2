@@ -9,6 +9,7 @@ import {
   type TicketPayload,
 } from "@/server/domain/print-payload";
 import {
+  buildAdditionPrintPayload,
   buildReportZPrintPayload,
   buildTicketPrintPayload,
   buildVoucherPrintPayload,
@@ -85,6 +86,49 @@ export async function createVoucherPrintJob(
     payload,
     openDrawer: true,
   });
+}
+
+export async function createAdditionPrintJob(
+  db: DbClient,
+  orderId: string,
+): Promise<PrintInstruction> {
+  const payload = await buildAdditionPrintPayload(db, orderId);
+  return createPrintJob(db, {
+    kind: PrintJobKind.ADDITION,
+    ticketId: null,
+    payload,
+    openDrawer: false,
+  });
+}
+
+export async function printAddition(
+  db: PrismaClient,
+  input: {
+    orderId: string;
+    actorId: string;
+    deviceId?: string | null;
+    ip?: string | null;
+  },
+): Promise<PrintInstruction> {
+  const instruction = await createAdditionPrintJob(db, input.orderId);
+  const payload = instruction.payload as TicketPayload;
+  await audit(
+    {
+      actorId: input.actorId,
+      deviceId: input.deviceId ?? null,
+      ip: input.ip ?? null,
+      action: "ticket.addition_printed",
+      entityType: "Order",
+      entityId: input.orderId,
+      after: {
+        printJobId: instruction.printJobId,
+        totalTtc: payload.totalTtc,
+        tableLabel: payload.tableLabel ?? null,
+      },
+    },
+    db,
+  );
+  return instruction;
 }
 
 export async function createReportZPrintJob(

@@ -832,7 +832,7 @@ model BirthdaySend {
 
 model PrintJob {
   id        String    @id @default(cuid())
-  /// RECEIPT | DUPLICATE | REPORT_Z | VOUCHER
+  /// RECEIPT | DUPLICATE | REPORT_Z | VOUCHER | ADDITION
   kind      String    @default("RECEIPT")
   ticketId  String?
   payload   Json

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  assembleAdditionPayload,
   assembleReportZPayload,
   assembleTicketPayload,
   assembleVoucherTicketPayload,
+  additionTableLabel,
   paymentsIncludeCash,
   ticketPayloadSchema,
 } from "@/server/domain/print-payload";
@@ -137,5 +139,66 @@ describe("print-payload", () => {
         "data:image/webp;base64,UklGRhYAAABXRUJQVlA4TAoAAAAvAAAAAAfQ//73v/+BiQA=",
     });
     expect(payload.logoDataUrl).toMatch(/^data:image\/webp;base64,/);
+  });
+
+  it("assemble une addition sans numéro fiscal ni paiements", () => {
+    const payload = assembleAdditionPayload({
+      branding,
+      tableLabel: "Table 1 · Groupe 2",
+      lines: [
+        { qty: 2, name: "Buffet", unitPrice: 6000 },
+        { qty: 1, name: "Annulé", unitPrice: 1000, status: "VOIDED" },
+      ],
+      totalHt: 10_000,
+      totalVat: 2_000,
+      totalTtc: 12_000,
+      customerNumber: "MQ-1",
+      customerName: "Christiane KAMPE",
+      waiterFirstName: "Marie",
+    });
+
+    expect(payload.addition).toBe(true);
+    expect(payload.fiscalNumber).toBeUndefined();
+    expect(payload.payments).toEqual([]);
+    expect(payload.tableLabel).toBe("Table 1 · Groupe 2");
+    expect(payload.lines).toHaveLength(1);
+    expect(payload.customerName).toBe("Christiane KAMPE");
+    expect(payload.duplicate).toBeUndefined();
+    expect(ticketPayloadSchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("refuse un ticket fiscal sans numéro et une addition avec numéro", () => {
+    expect(
+      ticketPayloadSchema.safeParse({
+        restaurantName: "X",
+        lines: [],
+        totalHt: 0,
+        totalVat: 0,
+        totalTtc: 0,
+        payments: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      ticketPayloadSchema.safeParse({
+        restaurantName: "X",
+        addition: true,
+        fiscalNumber: 9,
+        tableLabel: "Table 1",
+        lines: [],
+        totalHt: 0,
+        totalVat: 0,
+        totalTtc: 0,
+        payments: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("compose le libellé table, groupe ou comptoir", () => {
+    expect(additionTableLabel({ tableNumber: 4 })).toBe("Table 4");
+    expect(additionTableLabel({ tableNumber: 4, partyLabel: "Groupe 2" })).toBe(
+      "Table 4 · Groupe 2",
+    );
+    expect(additionTableLabel({})).toBe("Comptoir");
+    expect(additionTableLabel({ barAccountName: "Jean" })).toBe("Jean");
   });
 });

@@ -1,6 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getEnv } from "@/lib/env";
 import {
+  additionTableLabel,
+  assembleAdditionPayload,
   assembleReportZPayload,
   assembleTicketPayload,
   assembleVoucherTicketPayload,
@@ -10,6 +12,7 @@ import {
 } from "@/server/domain/print-payload";
 import { getCustomerLoyaltyBalance } from "@/server/services/loyalty";
 import { loadLogoDataUrl, loadLogoRaster } from "@/server/services/logo-raster";
+import { mapOrderToTotals } from "@/server/services/orders";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -172,6 +175,86 @@ export async function buildTicketPrintPayload(
     loyaltyHint: options?.loyaltyHint ?? null,
     qrUrl: customerQrUrl(),
     duplicate: options?.duplicate === true,
+    logoRaster,
+    logoDataUrl,
+  });
+}
+
+export async function buildAdditionPrintPayload(
+  db: DbClient,
+  orderId: string,
+): Promise<TicketPayload> {
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    include: {
+      lines: { include: { product: { select: { name: true } } } },
+      discounts: true,
+      table: { select: { number: true } },
+    },
+  });
+  if (!order) {
+    throw new Error("ORDER_NOT_FOUND");
+  }
+  if (order.status === "PAID") {
+    throw new Error("ORDER_ALREADY_PAID");
+  }
+  if (order.status !== "OPEN" && order.status !== "SENT") {
+    throw new Error("ORDER_NOT_PRINTABLE");
+  }
+
+  const totals = mapOrderToTotals(order);
+  if (totals.totalTtc <= 0) {
+    throw new Error("NOTHING_TO_PRINT");
+  }
+
+  let customerNumber: string | null = null;
+  let customerName: string | null = null;
+  if (order.customerId) {
+    const customer = await db.customer.findUnique({
+      where: { id: order.customerId },
+      select: {
+        customerNumber: true,
+        firstName: true,
+        lastName: true,
+        anonymizedAt: true,
+      },
+    });
+    if (customer && !customer.anonymizedAt) {
+      customerNumber = customer.customerNumber ?? null;
+      customerName = customerReceiptName(customer);
+    }
+  }
+
+  const waiter = await db.user.findUnique({
+    where: { id: order.waiterId },
+    select: { firstName: true },
+  });
+
+  const { branding, logoMonoUrl, logoUrl } = await loadBranding(db);
+  const [logoRaster, logoDataUrl] = await Promise.all([
+    loadLogoRaster(logoMonoUrl, { db }),
+    loadLogoDataUrl(logoUrl, { db }),
+  ]);
+
+  return assembleAdditionPayload({
+    branding,
+    tableLabel: additionTableLabel({
+      tableNumber: order.table?.number ?? null,
+      partyLabel: order.partyLabel,
+      barAccountName: order.barAccountName,
+    }),
+    lines: order.lines.map((l) => ({
+      qty: l.qty,
+      name: l.product.name,
+      unitPrice: l.unitPrice,
+      status: l.status,
+    })),
+    totalHt: totals.totalHt,
+    totalVat: totals.totalVat,
+    totalTtc: totals.totalTtc,
+    customerNumber,
+    customerName,
+    waiterFirstName: trimmedName(waiter?.firstName, 60),
     logoRaster,
     logoDataUrl,
   });

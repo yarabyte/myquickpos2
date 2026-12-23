@@ -81,4 +81,23 @@ describe("escpos render", () => {
     const flat = Buffer.concat(chunks.map((c) => Buffer.from(c)));
     expect(flat.includes(Buffer.from([0x1d, 0x28, 0x6b]))).toBe(true);
   });
+
+  it("rend une addition sans numéro fiscal ni paiements", () => {
+    const buf = renderTicket({
+      restaurantName: "Test",
+      addition: true,
+      tableLabel: "Table 2",
+      lines: [{ qty: 1, name: "Buffet", unitPrice: 6000, total: 6000 }],
+      totalHt: 5000,
+      totalVat: 1000,
+      totalTtc: 6000,
+      payments: [{ method: "CASH", amount: 6000 }],
+    });
+    const text = buf.toString("latin1");
+    expect(text).toContain("ADDITION");
+    expect(text).toContain("A regler");
+    expect(text).toContain("Table 2");
+    expect(text).not.toContain("Ticket #");
+    expect(text).not.toContain("CASH");
+  });
 });

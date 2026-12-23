@@ -15,7 +15,7 @@ export type TicketPayload = {
   legalName?: string;
   niu?: string;
   address?: string;
-  fiscalNumber: number;
+  fiscalNumber?: number;
   lines: Array<{ qty: number; name: string; unitPrice: number; total: number }>;
   totalHt: number;
   totalVat: number;
@@ -29,6 +29,8 @@ export type TicketPayload = {
   loyaltyHint?: string;
   qrUrl?: string;
   duplicate?: boolean;
+  addition?: boolean;
+  tableLabel?: string;
   footer?: string;
   logoRaster?: LogoRaster;
 };
@@ -201,7 +203,9 @@ export function renderTicket(payload: TicketPayload): Buffer {
     sink.pushText("\n");
   }
 
-  if (payload.duplicate) {
+  if (payload.addition) {
+    sink.pushText("*** ADDITION ***\n");
+  } else if (payload.duplicate) {
     sink.pushText("*** DUPLICATA ***\n");
   }
   sink.pushText(`${payload.restaurantName}\n`);
@@ -209,11 +213,14 @@ export function renderTicket(payload: TicketPayload): Buffer {
   if (payload.legalName) sink.pushText(`${payload.legalName}\n`);
   if (payload.niu) sink.pushText(`NIU: ${payload.niu}\n`);
   if (payload.address) sink.pushText(`${payload.address}\n`);
-  sink.pushText(`Ticket #${payload.fiscalNumber}\n`);
+  if (!payload.addition && payload.fiscalNumber !== undefined) {
+    sink.pushText(`Ticket #${payload.fiscalNumber}\n`);
+  }
+  if (payload.tableLabel) sink.pushText(`${payload.tableLabel}\n`);
   if (payload.waiterFirstName) {
     sink.pushText(`Serveuse ${payload.waiterFirstName}\n`);
   }
-  if (payload.cashierLastName) {
+  if (!payload.addition && payload.cashierLastName) {
     sink.pushText(`Caisse ${payload.cashierLastName}\n`);
   }
   sink.pushText("-".repeat(WIDTH) + "\n");
@@ -229,9 +236,13 @@ export function renderTicket(payload: TicketPayload): Buffer {
   sink.pushText(`${padLine("TTC", money(payload.totalTtc))}\n`);
   sink.push(ESC, 0x45, 0);
 
-  for (const p of payload.payments) {
-    const label = p.reference ? `${p.method} (${p.reference})` : p.method;
-    sink.pushText(`${padLine(label.slice(0, 28), money(p.amount))}\n`);
+  if (payload.addition) {
+    sink.pushText(`${padLine("A regler", money(payload.totalTtc))}\n`);
+  } else {
+    for (const p of payload.payments) {
+      const label = p.reference ? `${p.method} (${p.reference})` : p.method;
+      sink.pushText(`${padLine(label.slice(0, 28), money(p.amount))}\n`);
+    }
   }
 
   const customerBits = [payload.customerNumber, payload.customerName].filter(
@@ -240,12 +251,14 @@ export function renderTicket(payload: TicketPayload): Buffer {
   if (customerBits.length > 0) {
     sink.pushText(`Client ${customerBits.join(" — ")}\n`);
   }
-  if (payload.loyaltyPoints !== undefined) {
+  if (!payload.addition && payload.loyaltyPoints !== undefined) {
     sink.pushText(`Points ${payload.loyaltyPoints}\n`);
   }
-  if (payload.loyaltyHint) sink.pushText(`${payload.loyaltyHint}\n`);
+  if (!payload.addition && payload.loyaltyHint) {
+    sink.pushText(`${payload.loyaltyHint}\n`);
+  }
 
-  if (payload.qrUrl) {
+  if (!payload.addition && payload.qrUrl) {
     sink.push(ESC, 0x61, 1);
     sink.pushText("\n");
     appendQr(sink, payload.qrUrl);

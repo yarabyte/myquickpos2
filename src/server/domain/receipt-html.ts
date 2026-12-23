@@ -54,15 +54,16 @@ function logoImg(payload: TicketPayload): string {
 }
 
 function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
+  const addition = payload.addition === true;
   const lines = payload.lines
     .map(
       (line) =>
         `<div class="line"><span>${line.qty} × ${escapeHtml(line.name)}</span><span>${escapeHtml(formatXaf(line.total))}</span></div>`,
     )
     .join("");
-  const payments = payload.payments
-    .map((p) => row(p.method, formatXaf(p.amount)))
-    .join("");
+  const payments = addition
+    ? ""
+    : payload.payments.map((p) => row(p.method, formatXaf(p.amount))).join("");
   const customerLine = [payload.customerNumber, payload.customerName]
     .filter((part): part is string => Boolean(part))
     .join(" — ");
@@ -73,25 +74,30 @@ function ticketHtml(payload: TicketPayload, duplicate: boolean): string {
     ${payload.legalName ? `<p>${escapeHtml(payload.legalName)}</p>` : ""}
     ${payload.address ? `<p>${escapeHtml(payload.address)}</p>` : ""}
     ${payload.niu ? `<p>NIU ${escapeHtml(payload.niu)}</p>` : ""}
-    ${duplicate || payload.duplicate ? `<p class="dup">${escapeHtml(fr.receipt.duplicate)}</p>` : ""}
-    <p>${escapeHtml(fr.receipt.ticket.replace("{n}", String(payload.fiscalNumber)))}</p>
+    ${addition ? `<p class="dup">${escapeHtml(fr.receipt.addition)}</p>` : ""}
+    ${!addition && (duplicate || payload.duplicate) ? `<p class="dup">${escapeHtml(fr.receipt.duplicate)}</p>` : ""}
+    ${
+      addition
+        ? ""
+        : `<p>${escapeHtml(fr.receipt.ticket.replace("{n}", String(payload.fiscalNumber)))}</p>`
+    }
+    ${payload.tableLabel ? `<p>${escapeHtml(payload.tableLabel)}</p>` : ""}
     ${payload.waiterFirstName ? `<p>${escapeHtml(fr.receipt.waiter)} ${escapeHtml(payload.waiterFirstName)}</p>` : ""}
-    ${payload.cashierLastName ? `<p>${escapeHtml(fr.receipt.cashier)} ${escapeHtml(payload.cashierLastName)}</p>` : ""}
+    ${!addition && payload.cashierLastName ? `<p>${escapeHtml(fr.receipt.cashier)} ${escapeHtml(payload.cashierLastName)}</p>` : ""}
     <hr />
     ${lines}
     <hr />
     ${row("HT", formatXaf(payload.totalHt))}
     ${row("TVA", formatXaf(payload.totalVat))}
     ${row("TTC", formatXaf(payload.totalTtc))}
-    <hr />
-    ${payments}
+    ${addition ? `<hr />${row(fr.receipt.amountDue, formatXaf(payload.totalTtc))}` : `<hr />${payments}`}
     ${customerLine ? `<p>${escapeHtml(fr.receipt.customer)} ${escapeHtml(customerLine)}</p>` : ""}
     ${
-      payload.loyaltyPoints !== undefined
+      !addition && payload.loyaltyPoints !== undefined
         ? `<p>${escapeHtml(fr.receipt.points)} ${payload.loyaltyPoints}</p>`
         : ""
     }
-    ${payload.loyaltyHint ? `<p>${escapeHtml(payload.loyaltyHint)}</p>` : ""}
+    ${!addition && payload.loyaltyHint ? `<p>${escapeHtml(payload.loyaltyHint)}</p>` : ""}
     ${payload.footer ? `<p class="footer">${escapeHtml(payload.footer)}</p>` : ""}
   `;
 }
@@ -165,7 +171,11 @@ export function buildPrintHtml(instruction: PrintInstruction): string {
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <title>Ticket</title>
+  <title>${
+    !isReportZ(instruction.payload) && instruction.payload.addition
+      ? "Addition"
+      : "Ticket"
+  }</title>
   <style>
     @page { size: 80mm auto; margin: 4mm; }
     body { font-family: ui-monospace, monospace; font-size: 12px; width: 72mm; margin: 0 auto; color: #000; }

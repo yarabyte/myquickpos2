@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { effectivePartyLabel } from "@/server/domain/party-label";
 import { fillReportZMethods } from "@/server/domain/report-z";
 
 export const PrintJobKind = {
@@ -6,6 +7,7 @@ export const PrintJobKind = {
   DUPLICATE: "DUPLICATE",
   REPORT_Z: "REPORT_Z",
   VOUCHER: "VOUCHER",
+  ADDITION: "ADDITION",
 } as const;
 export type PrintJobKind = (typeof PrintJobKind)[keyof typeof PrintJobKind];
 
@@ -50,7 +52,7 @@ export const ticketPayloadSchema = z
     legalName: z.string().max(200).optional(),
     niu: z.string().max(50).optional(),
     address: z.string().max(300).optional(),
-    fiscalNumber: z.number().int().nonnegative(),
+    fiscalNumber: z.number().int().nonnegative().optional(),
     lines: z.array(ticketLineSchema).max(200),
     totalHt: z.number().int(),
     totalVat: z.number().int(),
@@ -64,6 +66,8 @@ export const ticketPayloadSchema = z
     loyaltyHint: z.string().max(200).optional(),
     qrUrl: z.string().url().optional(),
     duplicate: z.boolean().optional(),
+    addition: z.boolean().optional(),
+    tableLabel: z.string().min(1).max(80).optional(),
     footer: z.string().max(500).optional(),
     logoRaster: logoRasterSchema.optional(),
     logoDataUrl: z
@@ -72,7 +76,33 @@ export const ticketPayloadSchema = z
       .max(180_000)
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.addition === true) {
+      if (value.fiscalNumber !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          message: "ADDITION_NO_FISCAL_NUMBER",
+          path: ["fiscalNumber"],
+        });
+      }
+      if (value.payments.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          message: "ADDITION_NO_PAYMENTS",
+          path: ["payments"],
+        });
+      }
+      return;
+    }
+    if (value.fiscalNumber === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "FISCAL_NUMBER_REQUIRED",
+        path: ["fiscalNumber"],
+      });
+    }
+  });
 
 export type TicketPayload = z.infer<typeof ticketPayloadSchema>;
 
@@ -125,6 +155,51 @@ export type PaymentForPrint = {
   reference?: string | null;
 };
 
+function printableLines(lines: TicketLineForPrint[]) {
+  return lines
+    .filter((l) => l.status !== "VOIDED")
+    .map((l) => ({
+      qty: l.qty,
+      name: l.name.slice(0, 120),
+      unitPrice: l.unitPrice,
+      total: l.qty * l.unitPrice,
+    }));
+}
+
+function applyBranding(
+  payload: TicketPayload,
+  branding: BrandingForPrint,
+): void {
+  if (branding.legalName) {
+    payload.legalName = branding.legalName.slice(0, 200);
+  }
+  if (branding.niu) {
+    payload.niu = branding.niu.slice(0, 50);
+  }
+  if (branding.address) {
+    payload.address = branding.address.slice(0, 300);
+  }
+  if (branding.receiptFooter) {
+    payload.footer = branding.receiptFooter.slice(0, 500);
+  }
+}
+
+/** Table / party / counter label printed on a guest check. */
+export function additionTableLabel(input: {
+  tableNumber?: number | null;
+  partyLabel?: string | null;
+  barAccountName?: string | null;
+}): string {
+  const bar = input.barAccountName?.trim();
+  if (bar) return bar.slice(0, 80);
+  if (input.tableNumber == null) return "Comptoir";
+  const table = `Table ${input.tableNumber}`;
+  if (input.partyLabel?.trim()) {
+    return `${table} · ${effectivePartyLabel(input.partyLabel)}`.slice(0, 80);
+  }
+  return table.slice(0, 80);
+}
+
 /** Pure assembly of a receipt payload (no I/O). */
 export function assembleTicketPayload(input: {
   branding: BrandingForPrint;
@@ -145,19 +220,10 @@ export function assembleTicketPayload(input: {
   logoRaster?: LogoRaster | null;
   logoDataUrl?: string | null;
 }): TicketPayload {
-  const lines = input.lines
-    .filter((l) => l.status !== "VOIDED")
-    .map((l) => ({
-      qty: l.qty,
-      name: l.name.slice(0, 120),
-      unitPrice: l.unitPrice,
-      total: l.qty * l.unitPrice,
-    }));
-
   const payload: TicketPayload = {
     restaurantName: input.branding.restaurantName.slice(0, 120) || "Restaurant",
     fiscalNumber: input.fiscalNumber,
-    lines,
+    lines: printableLines(input.lines),
     totalHt: input.totalHt,
     totalVat: input.totalVat,
     totalTtc: input.totalTtc,
@@ -168,18 +234,7 @@ export function assembleTicketPayload(input: {
     })),
   };
 
-  if (input.branding.legalName) {
-    payload.legalName = input.branding.legalName.slice(0, 200);
-  }
-  if (input.branding.niu) {
-    payload.niu = input.branding.niu.slice(0, 50);
-  }
-  if (input.branding.address) {
-    payload.address = input.branding.address.slice(0, 300);
-  }
-  if (input.branding.receiptFooter) {
-    payload.footer = input.branding.receiptFooter.slice(0, 500);
-  }
+  applyBranding(payload, input.branding);
   if (input.customerNumber) {
     payload.customerNumber = input.customerNumber.slice(0, 40);
   }
@@ -203,6 +258,51 @@ export function assembleTicketPayload(input: {
   }
   if (input.duplicate) {
     payload.duplicate = true;
+  }
+  if (input.logoRaster) {
+    payload.logoRaster = input.logoRaster;
+  }
+  if (input.logoDataUrl) {
+    payload.logoDataUrl = input.logoDataUrl;
+  }
+
+  return ticketPayloadSchema.parse(payload);
+}
+
+/** Non-fiscal guest check: no ticket number, no payments. */
+export function assembleAdditionPayload(input: {
+  branding: BrandingForPrint;
+  tableLabel: string;
+  lines: TicketLineForPrint[];
+  totalHt: number;
+  totalVat: number;
+  totalTtc: number;
+  customerNumber?: string | null;
+  customerName?: string | null;
+  waiterFirstName?: string | null;
+  logoRaster?: LogoRaster | null;
+  logoDataUrl?: string | null;
+}): TicketPayload {
+  const payload: TicketPayload = {
+    restaurantName: input.branding.restaurantName.slice(0, 120) || "Restaurant",
+    addition: true,
+    tableLabel: input.tableLabel.slice(0, 80),
+    lines: printableLines(input.lines),
+    totalHt: input.totalHt,
+    totalVat: input.totalVat,
+    totalTtc: input.totalTtc,
+    payments: [],
+  };
+
+  applyBranding(payload, input.branding);
+  if (input.customerNumber) {
+    payload.customerNumber = input.customerNumber.slice(0, 40);
+  }
+  if (input.customerName) {
+    payload.customerName = input.customerName.slice(0, 120);
+  }
+  if (input.waiterFirstName) {
+    payload.waiterFirstName = input.waiterFirstName.slice(0, 60);
   }
   if (input.logoRaster) {
     payload.logoRaster = input.logoRaster;

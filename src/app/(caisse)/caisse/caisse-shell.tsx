@@ -37,7 +37,7 @@ import {
   voidOrderLineAction,
 } from "@/app/actions/orders";
 import { collectPaymentsAction } from "@/app/actions/payments";
-import { reprintTicketAction } from "@/app/actions/print";
+import { printAdditionAction, reprintTicketAction } from "@/app/actions/print";
 import { applyVoucherToOrderAction } from "@/app/actions/vouchers";
 import { CompanyIdentify } from "@/components/app/company-identify";
 import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
@@ -1443,6 +1443,28 @@ export function CaisseShell({
     });
   }
 
+  function printAddition() {
+    if (!order || amountDue <= 0) return;
+    startTransition(async () => {
+      try {
+        const instruction = await printAdditionAction({ orderId: order.id });
+        const printResult = await dispatchPrint(instruction);
+        if (printResult === "printed") {
+          toast.success(fr.caisse.printAdditionOk);
+          setPrintStatus("ok");
+        } else if (printResult === "printed_browser") {
+          toast.success(fr.caisse.printBrowserOk);
+          setPrintStatus("down");
+        } else if (printResult === "agent_down") {
+          toast.error(fr.caisse.printAgentDown);
+          setPrintStatus("down");
+        }
+      } catch {
+        toast.error(fr.common.error);
+      }
+    });
+  }
+
   const confirmAmount = pendingCollect
     ? pendingCollect.drafts.reduce((s, d) => s + d.amount, 0)
     : 0;
@@ -1487,6 +1509,20 @@ export function CaisseShell({
         onCollect={requestCollect}
         className="shrink-0"
       />
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full shrink-0 text-base"
+        disabled={
+          pending ||
+          amountDue <= 0 ||
+          pendingCollect !== null ||
+          (order.status !== "OPEN" && order.status !== "SENT")
+        }
+        onClick={printAddition}
+      >
+        {fr.caisse.printAddition}
+      </Button>
       <Button
         type="button"
         variant="secondary"

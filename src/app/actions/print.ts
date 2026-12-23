@@ -8,8 +8,23 @@ import { buildActionContext } from "@/lib/session";
 import {
   ackPrintJob,
   failPrintJob,
+  printAddition,
   reprintTicket,
 } from "@/server/services/print-jobs";
+
+export const printAdditionAction = createAction({
+  name: "printAddition",
+  schema: z.object({ orderId: z.string().min(1) }).strict(),
+  permission: Permission.PAYMENT_COLLECT,
+  getContext: buildActionContext,
+  handler: async (input, ctx) =>
+    printAddition(prisma, {
+      orderId: input.orderId,
+      actorId: ctx.user.id,
+      deviceId: ctx.deviceId,
+      ip: ctx.ip,
+    }),
+});
 
 export const reprintTicketAction = createAction({
   name: "reprintTicket",
