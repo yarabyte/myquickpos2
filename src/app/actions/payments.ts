@@ -34,7 +34,7 @@ export const collectPaymentAction = createAction({
     .object({
       orderId: z.string().min(1),
       cashSessionId: z.string().min(1),
-      payments: z.array(paymentSchema).min(1).max(10),
+      payments: z.array(paymentSchema).min(0).max(10),
     })
     .strict(),
   permission: Permission.PAYMENT_COLLECT,
@@ -62,7 +62,7 @@ const collectPaymentsSchema = z
   .object({
     orderId: z.string().min(1),
     cashSessionId: z.string().min(1),
-    payments: z.array(paymentSchema).min(1).max(10),
+    payments: z.array(paymentSchema).min(0).max(10),
   })
   .strict();
 

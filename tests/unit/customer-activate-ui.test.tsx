@@ -60,6 +60,7 @@ vi.mock("@/app/actions/customer-auth", () => ({
 vi.mock("@/app/actions/customer-vouchers", () => ({
   getMyLoyaltyAction: (...args: unknown[]) => getMyLoyaltyAction(...args),
   offerGiftAction: vi.fn(),
+  acceptIncomingGiftAction: vi.fn(),
 }));
 
 const TOKEN = "e".repeat(43);

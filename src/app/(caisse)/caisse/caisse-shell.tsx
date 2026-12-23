@@ -303,6 +303,7 @@ export function CaisseShell({
   }, [hubOrders]);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [order, setOrder] = useState<PosOrder | null>(null);
+  const orderRef = useRef<PosOrder | null>(null);
   const [openingFloat, setOpeningFloat] = useState("50000");
   const [countedCash, setCountedCash] = useState("");
   const [closeOpen, setCloseOpen] = useState(false);
@@ -327,6 +328,13 @@ export function CaisseShell({
   const [pendingCollect, setPendingCollect] = useState<PendingCollect | null>(
     null,
   );
+  const pendingCollectRef = useRef<PendingCollect | null>(null);
+  useEffect(() => {
+    orderRef.current = order;
+  }, [order]);
+  useEffect(() => {
+    pendingCollectRef.current = pendingCollect;
+  }, [pendingCollect]);
   const [lastTicketId, setLastTicketId] = useState<string | null>(null);
   const [printStatus, setPrintStatus] = useState<PrintAgentStatus>("unknown");
   const [printTokenOpen, setPrintTokenOpen] = useState(false);
@@ -631,6 +639,16 @@ export function CaisseShell({
         if (!cancelled) {
           void refreshFloorStatuses();
           void refreshSessionTotals();
+          const current = orderRef.current;
+          if (current && pendingCollectRef.current === null) {
+            void getCaisseOrderAction({ orderId: current.id }).then(
+              (detail) => {
+                if (!cancelled && isActionOk(detail)) {
+                  setOrder(detail.order);
+                }
+              },
+            );
+          }
         }
       }, 250);
     }
@@ -1235,7 +1253,8 @@ export function CaisseShell({
   }
 
   function requestCollect(drafts: PaymentDraft[]) {
-    if (!order || !session || drafts.length === 0) return;
+    if (!order || !session) return;
+    if (drafts.length === 0 && amountDue !== 0) return;
     const paid = drafts.reduce((sum, d) => sum + d.amount, 0);
     if (paid < amountDue) {
       toast.error(fr.caisse.insufficientCash);
@@ -1501,9 +1520,14 @@ export function CaisseShell({
       setPendingVoucherToken(applied.voucherPublicToken);
       setVoucherToken("");
       toast.success(fr.caisse.voucherApplied);
-      setOrder((prev) =>
-        prev ? { ...prev, version: prev.version + 1 } : prev,
-      );
+      const detail = await getCaisseOrderAction({ orderId: order.id });
+      if (isActionOk(detail)) {
+        setOrder(detail.order);
+      } else {
+        setOrder((prev) =>
+          prev ? { ...prev, version: prev.version + 1 } : prev,
+        );
+      }
       return { ok: true };
     } catch {
       toast.error(fr.caisse.voucherInvalid);
@@ -1547,7 +1571,7 @@ export function CaisseShell({
         amountDue={amountDue}
         allowCompanyAccount={Boolean(order.companyId)}
         creditLimitWarning={creditLimitWarning}
-        disabled={pending || amountDue <= 0 || pendingCollect !== null}
+        disabled={pending || pendingCollect !== null || activeItemCount === 0}
         onCollect={requestCollect}
         className="shrink-0"
       />

@@ -891,6 +891,7 @@ export const fr = {
       ACTIVE: "Disponible",
       PENDING_PAYMENT: "À encaisser",
       TRANSFER_PENDING: "Offre en cours",
+      TRANSFERRED: "Offert",
       REDEEMED: "Utilisé",
       EXPIRED: "Expiré",
       CANCELLED: "Annulé",
@@ -916,7 +917,10 @@ export const fr = {
     giftOffer: "Offrir ce bon",
     giftOfferTitle: "Offrir un bon",
     giftOfferHint:
-      "Un QR code et un code court seront envoyés sur WhatsApp. Votre ami scanne le QR, ou présente le code en salle.",
+      "Un QR code et un code court seront envoyés sur WhatsApp. Votre ami présente le code à la serveuse ou au serveur.",
+    giftCardTitle: "Bon cadeau",
+    giftCardValidity: "Valable 1 mois",
+    giftPresentHint: "Présentez ce code à la serveuse ou au serveur",
     giftCancel: "Annuler",
     giftOk: "Bon envoyé — QR WhatsApp en route",
     giftFail: "Cadeau impossible",
@@ -926,6 +930,8 @@ export const fr = {
       "Connectez-vous avec le numéro WhatsApp destinataire, puis acceptez.",
     giftAcceptSteps:
       "1. Ouvrez l’espace client avec le bon numéro · 2. Revenez ici · 3. Acceptez pour afficher votre QR buffet",
+    giftIncomingTitle: "Bon offert",
+    giftIncomingHint: "Acceptez pour l’ajouter à vos bons et afficher le QR.",
     giftAcceptCta: "Accepter le bon",
     giftNeedLogin:
       "Connectez-vous d’abord sur l’espace client avec le bon numéro.",
@@ -933,7 +939,7 @@ export const fr = {
     giftInvalid: "Lien invalide ou expiré.",
     giftAcceptedTitle: "Bon accepté",
     giftAcceptedQrHint:
-      "Présentez ce QR ou le code en salle ou en caisse pour consommer votre buffet.",
+      "Présentez ce QR ou le code à la serveuse ou au serveur pour consommer votre buffet.",
     voucherCodeLabel: "Code du bon",
     giftAcceptedNoQr:
       "Bon accepté — retrouvez-le dans Mes bons pour afficher le QR.",

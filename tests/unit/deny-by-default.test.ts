@@ -32,6 +32,7 @@ const ALLOWLIST_RAW_ACTIONS = new Set([
   "offerGiftAction",
   "cancelGiftAction",
   "acceptGiftAction",
+  "acceptIncomingGiftAction",
   "peekGiftAction",
   "getPublicQuote",
   "acceptPublicQuoteAction",

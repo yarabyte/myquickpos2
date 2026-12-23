@@ -152,7 +152,7 @@ export function PaymentPad({
       toast.error(fr.caisse.insufficientCash);
       return;
     }
-    if (batch.length === 0) return;
+    if (batch.length === 0 && amountDue !== 0) return;
     onCollect(batch);
     setPayments([]);
     setReferenceAttempted(false);
@@ -361,7 +361,9 @@ export function PaymentPad({
         type="button"
         size="lg"
         className="h-14 text-lg font-semibold"
-        disabled={disabled || remaining <= 0 || cashInsufficient}
+        disabled={
+          disabled || cashInsufficient || (amountDue > 0 && remaining <= 0)
+        }
         onClick={collect}
       >
         {fr.caisse.collect}

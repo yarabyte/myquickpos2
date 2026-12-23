@@ -7,9 +7,11 @@ import { getRequestIp, getSessionUser } from "@/lib/session";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import {
+  acceptIncomingGift,
   acceptVoucherGift,
   cancelVoucherGift,
-  listCustomerVouchers,
+  listClientSpaceVouchers,
+  listIncomingPendingGifts,
   offerVoucherGift,
   reservePrepaidFromClient,
 } from "@/server/services/vouchers";
@@ -34,8 +36,12 @@ export async function getMyLoyaltyAction() {
   const ctx = await requireCustomer();
   if (!ctx) return { ok: false as const, reason: "UNAUTHORIZED" as const };
   const balance = await getCustomerLoyaltyBalance(prisma, ctx.customer.id);
-  const vouchers = await listCustomerVouchers(prisma, ctx.customer.id);
-  return { ok: true as const, ...balance, vouchers };
+  const vouchers = await listClientSpaceVouchers(prisma, ctx.customer.id);
+  const incomingGifts = await listIncomingPendingGifts(
+    prisma,
+    ctx.customer.phone,
+  );
+  return { ok: true as const, ...balance, vouchers, incomingGifts };
 }
 
 export async function reserveVouchersAction(raw: unknown) {
@@ -114,6 +120,53 @@ export async function cancelGiftAction(raw: unknown) {
     return { ok: true as const };
   } catch {
     return { ok: false as const, reason: "ERROR" as const };
+  }
+}
+
+export async function acceptIncomingGiftAction(raw: unknown) {
+  const parsed = z
+    .object({ transferId: z.string().min(1).max(64) })
+    .strict()
+    .safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false as const, reason: "BAD_REQUEST" as const };
+  }
+
+  const ip = (await getRequestIp()) ?? "0.0.0.0";
+  try {
+    await rateLimit(`gift:${ip}`, 20, 60 * 60);
+  } catch {
+    return { ok: false as const, reason: "RATE_LIMIT" as const };
+  }
+
+  const ctx = await requireCustomer();
+  if (!ctx) return { ok: false as const, reason: "UNAUTHORIZED" as const };
+
+  try {
+    const result = await acceptIncomingGift(prisma, {
+      transferId: parsed.data.transferId,
+      acceptorCustomerId: ctx.customer.id,
+      acceptorPhone: ctx.customer.phone,
+    });
+    await audit({
+      actorId: ctx.user.id,
+      ip,
+      action: "voucher.gift_accept",
+      entityType: "Voucher",
+      entityId: result.voucherId,
+    });
+    return {
+      ok: true as const,
+      voucherId: result.voucherId,
+      publicToken: result.publicToken,
+      displayCode: result.displayCode,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "ERROR";
+    if (msg === "PHONE_MISMATCH" || msg === "NOT_FOUND") {
+      return { ok: false as const, reason: "INVALID" as const };
+    }
+    return { ok: false as const, reason: msg };
   }
 }
 

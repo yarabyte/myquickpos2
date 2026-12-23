@@ -16,6 +16,7 @@ import {
   verifyCustomerLoginAction,
 } from "@/app/actions/customer-auth";
 import {
+  acceptIncomingGiftAction,
   getMyLoyaltyAction,
   offerGiftAction,
 } from "@/app/actions/customer-vouchers";
@@ -50,6 +51,14 @@ type VoucherRow = {
   transferredOnce: boolean;
   redeemedTicketId?: string | null;
   redeemedAt?: Date | string | null;
+  owned?: boolean;
+};
+
+type IncomingGiftRow = {
+  transferId: string;
+  voucherId: string;
+  productName: string;
+  expiresAt: Date | string;
 };
 
 const doualaDateTime = new Intl.DateTimeFormat("fr-FR", {
@@ -81,6 +90,7 @@ function voucherStatusClass(status: string): string {
     case "CANCELLED":
       return "border-destructive/20 bg-destructive/5 text-destructive";
     case "TRANSFER_PENDING":
+    case "TRANSFERRED":
       return "border-warning/40 bg-warning/15 text-foreground";
     case "PENDING_PAYMENT":
       return "border-info/30 bg-info/10 text-foreground";
@@ -309,6 +319,7 @@ export function ClientSpace({
   const [towardNext, setTowardNext] = useState(0);
   const [loyaltyNeeded, setLoyaltyNeeded] = useState(0);
   const [vouchers, setVouchers] = useState<VoucherRow[]>([]);
+  const [incomingGifts, setIncomingGifts] = useState<IncomingGiftRow[]>([]);
   const [tab, setTab] = useState<ClientTab>("home");
   const [voucherFilter, setVoucherFilter] = useState<"active" | "history">(
     "active",
@@ -346,12 +357,10 @@ export function ClientSpace({
         setVouchers(
           loy.vouchers.map((v) => ({
             ...v,
-            effectiveStatus:
-              "effectiveStatus" in v && typeof v.effectiveStatus === "string"
-                ? v.effectiveStatus
-                : v.status,
+            effectiveStatus: v.effectiveStatus,
           })),
         );
+        setIncomingGifts(loy.incomingGifts ?? []);
       }
     });
   }
@@ -382,6 +391,23 @@ export function ClientSpace({
       setStep("phone");
     });
   }, [initialCustomer]);
+
+  useEffect(() => {
+    if (step !== "home" || !me) return;
+    function refreshIfVisible() {
+      if (document.visibilityState === "visible") {
+        loadLoyalty();
+      }
+    }
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    const timer = window.setInterval(refreshIfVisible, 12_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+      window.clearInterval(timer);
+    };
+  }, [step, me]);
 
   const voucherQrRow = useMemo(() => {
     if (!voucherQrId) return null;
@@ -417,7 +443,9 @@ export function ClientSpace({
   const historyVouchers = useMemo(
     () =>
       vouchers.filter((v) =>
-        ["REDEEMED", "EXPIRED", "CANCELLED"].includes(v.effectiveStatus),
+        ["REDEEMED", "EXPIRED", "CANCELLED", "TRANSFERRED"].includes(
+          v.effectiveStatus,
+        ),
       ),
     [vouchers],
   );
@@ -797,7 +825,51 @@ export function ClientSpace({
               </button>
             </div>
 
-            {visibleVouchers.length === 0 ? (
+            {voucherFilter === "active" && incomingGifts.length > 0 ? (
+              <ul className="space-y-3">
+                {incomingGifts.map((gift) => (
+                  <li
+                    key={gift.transferId}
+                    className="border-warning/40 bg-warning/10 space-y-3 rounded-2xl border p-4 shadow-sm"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold">
+                        {gift.productName}
+                      </p>
+                      <p className="text-sm font-medium">
+                        {fr.client.giftIncomingTitle}
+                      </p>
+                      <p className="text-muted-foreground text-xs">
+                        {fr.client.giftIncomingHint}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      className="min-h-11 w-full"
+                      disabled={pending}
+                      onClick={() => {
+                        startTransition(async () => {
+                          const res = await acceptIncomingGiftAction({
+                            transferId: gift.transferId,
+                          });
+                          if (res.ok) {
+                            toast.success(fr.client.giftAcceptedTitle);
+                            loadLoyalty();
+                          } else {
+                            toast.error(fr.client.giftInvalid);
+                          }
+                        });
+                      }}
+                    >
+                      {fr.client.giftAcceptCta}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {visibleVouchers.length === 0 &&
+            !(voucherFilter === "active" && incomingGifts.length > 0) ? (
               <div className="border-border flex flex-col items-center gap-1 rounded-2xl border border-dashed py-10 text-center">
                 <Gift
                   className="text-muted-foreground size-8 opacity-50"
@@ -805,12 +877,14 @@ export function ClientSpace({
                 />
                 <p className="text-sm font-medium">{fr.client.vouchersEmpty}</p>
               </div>
-            ) : (
+            ) : visibleVouchers.length > 0 ? (
               <ul className="space-y-3">
                 {visibleVouchers.map((v) => {
                   const status = v.effectiveStatus;
-                  const canGift = !v.transferredOnce && status === "ACTIVE";
-                  const canShowQr = status === "ACTIVE";
+                  const owned = v.owned !== false;
+                  const canGift =
+                    owned && !v.transferredOnce && status === "ACTIVE";
+                  const canShowQr = owned && status === "ACTIVE";
                   return (
                     <li
                       key={v.id}
@@ -1033,7 +1107,7 @@ export function ClientSpace({
                   );
                 })}
               </ul>
-            )}
+            ) : null}
           </section>
         ) : null}
 
@@ -1238,7 +1312,7 @@ export function ClientSpace({
               loadLoyalty();
             }
           }}
-          vouchersBadge={activeVouchers.length}
+          vouchersBadge={activeVouchers.length + incomingGifts.length}
         />
       </main>
     );

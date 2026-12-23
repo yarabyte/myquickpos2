@@ -55,6 +55,9 @@ importers:
       dexie:
         specifier: ^4.4.7
         version: 4.4.7
+      fontkit:
+        specifier: 3.1.1
+        version: 3.1.1
       isomorphic-dompurify:
         specifier: ^4.10.0
         version: 4.10.0(@noble/hashes@2.5.0)
@@ -5328,10 +5331,10 @@ packages:
         integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==,
       }
 
-  fontkit@3.0.0:
+  fontkit@3.1.1:
     resolution:
       {
-        integrity: sha512-sjSkmtEw6RYJcvEbd+LHHLp2HFDaXdAia2RTbaGcBu/5QaDhxz35249eH9G07E0PzrtlkPF9FYXHF6YXxcAa1w==,
+        integrity: sha512-ztxqBijRfmdAWqz2hNaPxQizUei5PiSBX/wuE9zbBpreOmyUMIyemE74PVjO7uxK5Dly4kTIpddC2fqIwqt+OA==,
       }
 
   for-each@0.3.5:
@@ -10272,7 +10275,7 @@ snapshots:
     dependencies:
       "@react-pdf/types": 2.15.0
       "@types/fontkit": 2.0.9
-      fontkit: 3.0.0
+      fontkit: 3.1.1
       is-url: 1.2.4
       pdfkit: 0.21.0
 
@@ -12059,7 +12062,7 @@ snapshots:
 
   flatted@3.6.1: {}
 
-  fontkit@3.0.0:
+  fontkit@3.1.1:
     dependencies:
       brotli: 2.2.0
       dfa: 2.0.0
@@ -12945,7 +12948,7 @@ snapshots:
       "@noble/ciphers": 2.5.0
       "@noble/hashes": 2.5.0
       fflate: 0.8.4
-      fontkit: 3.0.0
+      fontkit: 3.1.1
       linebreak: 2.2.0
       png-js: 3.0.0
 

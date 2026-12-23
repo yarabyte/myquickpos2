@@ -34,7 +34,16 @@ const nextConfig: NextConfig = {
       return [...hosts];
     })(),
   ],
-  serverExternalPackages: ["argon2", "@prisma/client", "prisma", "sharp"],
+  serverExternalPackages: [
+    "argon2",
+    "@prisma/client",
+    "prisma",
+    "sharp",
+    "fontkit",
+  ],
+  outputFileTracingIncludes: {
+    "/*": ["./public/fonts/**"],
+  },
   // Cache Components désactivé : CSP nonce via headers() + middleware.
   turbopack: {
     rules: {

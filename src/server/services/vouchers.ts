@@ -3,7 +3,11 @@ import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { normalizePhone } from "@/lib/phone";
 import { assertMoney } from "@/lib/money";
-import { buildGiftQrPng, giftQrDataUrl } from "@/server/domain/gift-qr";
+import {
+  buildGiftQrPng,
+  giftQrDataUrl,
+  type GiftCardBrand,
+} from "@/server/domain/gift-qr";
 import {
   extractVoucherLookup,
   generateVoucherDisplayCode,
@@ -408,12 +412,22 @@ export async function redeemVoucherInTx(
 }
 
 async function uploadGiftQr(
+  db: PrismaClient,
   link: string,
   displayCode: string,
   client: WasenderClient = new WasenderClient(),
 ): Promise<string | null> {
   try {
-    const png = await buildGiftQrPng(link, displayCode);
+    const settings = await db.settings.findUnique({
+      where: { id: "default" },
+      select: { name: true, primary: true, secondary: true },
+    });
+    const brand: GiftCardBrand = {
+      ...(settings?.name ? { restaurantName: settings.name } : {}),
+      ...(settings?.primary ? { primary: settings.primary } : {}),
+      ...(settings?.secondary ? { secondary: settings.secondary } : {}),
+    };
+    const png = await buildGiftQrPng(link, displayCode, brand);
     const uploaded = await client.uploadMediaBase64(giftQrDataUrl(png));
     if (!uploaded.ok) {
       logger.warn({ err: uploaded.message }, "gift qr upload failed");
@@ -508,13 +522,13 @@ export async function offerVoucherGift(
         `Code du bon : ${displayCode}`,
         "Valable 1 mois.",
         "",
-        "Scannez le QR ou présentez ce code en salle.",
+        "Présentez ce code à la serveuse ou au serveur.",
       ].join("\n");
   const caption = input.message?.trim()
     ? `${body}\n${input.message.trim()}`
     : body;
 
-  const imageUrl = await uploadGiftQr(link, displayCode, mediaClient);
+  const imageUrl = await uploadGiftQr(db, link, displayCode, mediaClient);
   await sender.enqueue({
     phone: toPhone,
     body: imageUrl ? caption : `${caption}\n${link}`,
@@ -664,6 +678,113 @@ export async function extendVoucher(
   });
 }
 
+export type IncomingPendingGift = {
+  transferId: string;
+  voucherId: string;
+  productName: string;
+  expiresAt: Date;
+};
+
+export async function listIncomingPendingGifts(
+  db: PrismaClient,
+  phone: string,
+  now: Date = new Date(),
+): Promise<IncomingPendingGift[]> {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return [];
+  const transfers = await db.voucherTransfer.findMany({
+    where: {
+      toPhone: normalized,
+      status: "PENDING",
+      expiresAt: { gt: now },
+      voucher: { status: "TRANSFER_PENDING" },
+    },
+    include: {
+      voucher: { include: { product: { select: { name: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  return transfers.map((t) => ({
+    transferId: t.id,
+    voucherId: t.voucherId,
+    productName: t.voucher.product.name,
+    expiresAt: t.expiresAt,
+  }));
+}
+
+export async function acceptIncomingGift(
+  db: PrismaClient,
+  input: {
+    transferId: string;
+    acceptorCustomerId: string;
+    acceptorPhone: string;
+  },
+) {
+  const phone = normalizePhone(input.acceptorPhone);
+  if (!phone) throw new Error("INVALID_PHONE");
+
+  return db.$transaction(async (tx) => {
+    const transfer = await tx.voucherTransfer.findUnique({
+      where: { id: input.transferId },
+    });
+    if (
+      !transfer ||
+      transfer.status !== "PENDING" ||
+      transfer.toPhone !== phone
+    ) {
+      throw new Error("NOT_FOUND");
+    }
+    if (transfer.expiresAt.getTime() < Date.now()) {
+      await tx.voucherTransfer.update({
+        where: { id: transfer.id },
+        data: { status: "EXPIRED" },
+      });
+      throw new Error("TRANSFER_EXPIRED");
+    }
+
+    await tx.$executeRaw`
+      SELECT id FROM "Voucher" WHERE id = ${transfer.voucherId} FOR UPDATE
+    `;
+    const voucher = await tx.voucher.findUniqueOrThrow({
+      where: { id: transfer.voucherId },
+    });
+    if (voucher.status !== "TRANSFER_PENDING") {
+      throw new Error("INVALID_STATE");
+    }
+    if (voucher.transferredOnce) {
+      throw new Error("VOUCHER_ALREADY_TRANSFERRED");
+    }
+
+    const claimed = await tx.voucherTransfer.updateMany({
+      where: { id: transfer.id, status: "PENDING" },
+      data: {
+        status: "ACCEPTED",
+        acceptedById: input.acceptorCustomerId,
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new Error("TRANSFER_RACE");
+    }
+
+    await tx.voucher.update({
+      where: { id: voucher.id },
+      data: {
+        status: transitionVoucher("TRANSFER_PENDING", "ACCEPT_TRANSFER"),
+        ownerCustomerId: input.acceptorCustomerId,
+        transferredOnce: true,
+        expiresAt: addDays(new Date(), VOUCHER_VALIDITY_DAYS),
+      },
+    });
+
+    return {
+      voucherId: voucher.id,
+      publicToken: voucher.publicToken,
+      displayCode: voucher.displayCode,
+    };
+  });
+}
+
 export async function listCustomerVouchers(
   db: PrismaClient,
   customerId: string,
@@ -708,8 +829,56 @@ export async function listCustomerVouchers(
       transferredOnce: v.transferredOnce,
       redeemedTicketId: v.redeemedTicketId,
       redeemedAt: v.redeemedAt,
+      owned: true as const,
     };
   });
+}
+
+export async function listClientSpaceVouchers(
+  db: PrismaClient,
+  customerId: string,
+) {
+  const owned = await listCustomerVouchers(db, customerId);
+  const giftedAway = await db.voucher.findMany({
+    where: {
+      ownerCustomerId: { not: customerId },
+      transfers: {
+        some: { fromCustomerId: customerId, status: "ACCEPTED" },
+      },
+    },
+    include: { product: { select: { name: true } } },
+    orderBy: [{ updatedAt: "desc" }],
+    take: 80,
+  });
+  const now = new Date();
+  const sent = giftedAway.map((v) => {
+    const effective = voucherState(
+      {
+        status: v.status,
+        expiresAt: v.expiresAt,
+        transferredOnce: v.transferredOnce,
+      },
+      now,
+    );
+    return {
+      id: v.id,
+      kind: v.kind,
+      status: v.status,
+      effectiveStatus:
+        effective === "REDEEMED" || v.status === "REDEEMED"
+          ? "REDEEMED"
+          : "TRANSFERRED",
+      publicToken: "",
+      displayCode: v.displayCode,
+      productName: v.product.name,
+      expiresAt: v.expiresAt,
+      transferredOnce: v.transferredOnce,
+      redeemedTicketId: v.redeemedTicketId,
+      redeemedAt: v.redeemedAt,
+      owned: false as const,
+    };
+  });
+  return [...owned, ...sent];
 }
 
 export async function resolveVoucherPublic(db: PrismaClient, raw: string) {

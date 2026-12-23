@@ -51,9 +51,6 @@ export type CollectPaymentResult = {
 };
 
 function validatePayments(payments: PaymentInput[]) {
-  if (payments.length === 0) {
-    throw new Error("NO_PAYMENTS");
-  }
   for (const p of payments) {
     assertMoney(p.amount);
     if (METHODS_UNAVAILABLE.has(p.method)) {
@@ -112,13 +109,16 @@ export async function collectPayment(
   validatePayments(input.payments);
 
   const keys = input.payments.map((p) => p.idempotencyKey);
-  const existing = await db.payment.findFirst({
-    where: { idempotencyKey: { in: keys } },
-    include: {
-      ticket: true,
-      order: true,
-    },
-  });
+  const existing =
+    keys.length > 0
+      ? await db.payment.findFirst({
+          where: { idempotencyKey: { in: keys } },
+          include: {
+            ticket: true,
+            order: true,
+          },
+        })
+      : null;
   if (existing) {
     const siblings = await db.payment.findMany({
       where: { ticketId: existing.ticketId },
@@ -176,6 +176,9 @@ export async function collectPayment(
 
           const totals = mapOrderToTotals(order);
           const paymentTotal = sumMoney(input.payments.map((p) => p.amount));
+          if (input.payments.length === 0 && totals.totalTtc !== 0) {
+            throw new Error("NO_PAYMENTS");
+          }
           if (paymentTotal !== totals.totalTtc) {
             throw new Error("PAYMENT_MISMATCH");
           }
