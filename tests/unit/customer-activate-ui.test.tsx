@@ -123,6 +123,8 @@ describe("activation de l’espace client", () => {
     await waitFor(() => {
       expect(getMyLoyaltyAction).toHaveBeenCalled();
     });
-    expect(getCustomerMeAction).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(getCustomerMeAction).toHaveBeenCalled();
+    });
   });
 });

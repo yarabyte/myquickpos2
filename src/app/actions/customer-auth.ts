@@ -11,6 +11,7 @@ import {
   destroySession,
   getRequestIp,
   getSessionUser,
+  persistCustomerSession,
 } from "@/lib/session";
 import { loadSignedInCustomer } from "@/server/services/customer-me";
 import {
@@ -219,6 +220,7 @@ export async function getCustomerMeAction() {
   if (!customer) {
     return { ok: false as const, reason: "UNAUTHORIZED" as const };
   }
+  await persistCustomerSession();
   return { ok: true as const, customer };
 }
 

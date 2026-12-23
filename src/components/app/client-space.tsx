@@ -377,6 +377,7 @@ export function ClientSpace({
   useEffect(() => {
     if (initialCustomer) {
       loadLoyalty();
+      void getCustomerMeAction();
       return;
     }
     startTransition(async () => {
