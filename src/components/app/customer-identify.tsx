@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { QrCode, Search, UserPlus } from "lucide-react";
+import { ScanLine, Search, UserPlus } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -75,23 +75,27 @@ export function CustomerIdentify({
   });
 
   function attachOrSelect(hit: CustomerHit) {
+    void attachOrSelectAsync(hit);
+  }
+
+  async function attachOrSelectAsync(hit: CustomerHit): Promise<boolean> {
     onSelect?.(hit);
     if (orderId && expectedVersion !== undefined) {
-      startTransition(async () => {
-        try {
-          await attachCustomerToOrderAction({
-            orderId,
-            customerId: hit.id,
-            expectedVersion,
-          });
-          onAttached?.(hit);
-        } catch {
-          toast.error(fr.caisse.customerAttachFail);
-        }
-      });
-    } else {
-      onAttached?.(hit);
+      try {
+        await attachCustomerToOrderAction({
+          orderId,
+          customerId: hit.id,
+          expectedVersion,
+        });
+        onAttached?.(hit);
+        return true;
+      } catch {
+        toast.error(fr.caisse.customerAttachFail);
+        return false;
+      }
     }
+    onAttached?.(hit);
+    return true;
   }
 
   return (
@@ -107,7 +111,7 @@ export function CustomerIdentify({
             aria-hidden
           />
           <Input
-            className="min-h-11 pl-9"
+            className="min-h-12 pl-9"
             placeholder={fr.customers.search}
             value={query}
             onChange={(e) => {
@@ -128,13 +132,13 @@ export function CustomerIdentify({
         <Button
           type="button"
           variant="outline"
-          className="min-h-11 shrink-0 gap-1.5 px-3"
+          className="min-h-12 shrink-0 gap-1.5 px-3"
           onClick={() => {
             setScan(true);
           }}
         >
-          <QrCode className="size-4" aria-hidden />
-          QR
+          <ScanLine className="size-4" aria-hidden />
+          {fr.customers.scanQr}
         </Button>
       </div>
 
@@ -283,29 +287,34 @@ export function CustomerIdentify({
 
       {scan ? (
         <QrScanner
+          title={fr.customers.identify}
+          hint={fr.customers.scanCustomerHint}
+          manualPlaceholder={fr.customers.scanCustomerManual}
           onClose={() => {
             setScan(false);
           }}
-          onScan={(token) => {
-            setScan(false);
-            startTransition(async () => {
-              try {
-                const customer = await resolveCustomerQrAction({ token });
-                const hit: CustomerHit = {
-                  id: customer.id,
-                  customerNumber: customer.customerNumber,
-                  firstName: customer.firstName,
-                  lastName: customer.lastName,
-                  phoneMasked: "••••",
-                };
-                setHits([hit]);
-                setQuery(customer.customerNumber ?? "");
-                attachOrSelect(hit);
-              } catch {
-                toast.error(fr.customers.qrInvalid);
-                setHits([]);
+          onScan={async (token) => {
+            try {
+              const customer = await resolveCustomerQrAction({ token });
+              const hit: CustomerHit = {
+                id: customer.id,
+                customerNumber: customer.customerNumber,
+                firstName: customer.firstName,
+                lastName: customer.lastName,
+                phoneMasked: "••••",
+              };
+              setHits([hit]);
+              setQuery(customer.customerNumber ?? "");
+              const attached = await attachOrSelectAsync(hit);
+              if (!attached) {
+                return { ok: false, message: fr.caisse.customerAttachFail };
               }
-            });
+              return { ok: true };
+            } catch {
+              toast.error(fr.customers.qrInvalid);
+              setHits([]);
+              return { ok: false, message: fr.customers.qrInvalid };
+            }
           }}
         />
       ) : null}

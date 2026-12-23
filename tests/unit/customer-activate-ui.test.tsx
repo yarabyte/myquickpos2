@@ -32,6 +32,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("next/image", () => ({
+  default: ({ alt }: { alt: string }) => {
+    // Test double for next/image in happy-dom.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img alt={alt} />;
+  },
+}));
+
 vi.mock("@/components/app/confirm-dialog", () => ({
   useConfirm: () => vi.fn(),
 }));

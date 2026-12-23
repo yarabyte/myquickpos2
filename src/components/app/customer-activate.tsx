@@ -7,6 +7,7 @@ import {
   activateCustomerByLinkAction,
   getCustomerMeAction,
 } from "@/app/actions/customer-auth";
+import { GuestChrome } from "@/components/app/guest-chrome";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fr } from "@/i18n/fr";
@@ -25,7 +26,17 @@ function startActivation(token: string): Promise<ActivationResult> {
   return pending;
 }
 
-export function CustomerActivate({ token }: { token: string }) {
+type CustomerActivateProps = {
+  token: string;
+  restaurantName?: string;
+  logoUrl?: string | null;
+};
+
+export function CustomerActivate({
+  token,
+  restaurantName = "Restaurant",
+  logoUrl = null,
+}: CustomerActivateProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
@@ -63,27 +74,29 @@ export function CustomerActivate({ token }: { token: string }) {
   }, [router, token]);
 
   return (
-    <main className="bg-muted/30 mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-5 p-5">
-      <h1 className="text-center text-2xl font-semibold tracking-tight">
-        {fr.client.activateTitle}
-      </h1>
-      {error ? (
-        <section className="border-border bg-card space-y-4 rounded-2xl border p-5 shadow-sm">
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            {error}
-          </p>
-          <Button asChild className="min-h-12 w-full">
-            <Link href="/c">{fr.client.activateFallback}</Link>
-          </Button>
-        </section>
-      ) : (
-        <section className="space-y-3">
-          <p className="text-muted-foreground text-center text-sm">
-            {fr.client.activatePending}
-          </p>
-          <Skeleton className="h-24 w-full rounded-2xl" />
-        </section>
-      )}
-    </main>
+    <GuestChrome name={restaurantName} logoUrl={logoUrl}>
+      <main className="flex flex-1 flex-col justify-center gap-5 py-6">
+        <h1 className="text-center text-2xl font-semibold tracking-tight">
+          {fr.client.activateTitle}
+        </h1>
+        {error ? (
+          <section className="bg-card space-y-4 rounded-3xl p-5 shadow-sm ring-1 ring-border/60">
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              {error}
+            </p>
+            <Button asChild className="min-h-12 w-full rounded-xl">
+              <Link href="/c">{fr.client.activateFallback}</Link>
+            </Button>
+          </section>
+        ) : (
+          <section className="space-y-3">
+            <p className="text-muted-foreground text-center text-sm">
+              {fr.client.activatePending}
+            </p>
+            <Skeleton className="h-24 w-full rounded-2xl" />
+          </section>
+        )}
+      </main>
+    </GuestChrome>
   );
 }

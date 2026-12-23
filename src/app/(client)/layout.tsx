@@ -28,7 +28,7 @@ export default async function ClientLayout({
   const branding = await loadRestaurantChrome();
   return (
     <div className="client-app bg-secondary text-secondary-foreground flex min-h-dvh flex-col">
-      <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] empty:hidden">
         <ClientInstallBanner restaurantName={branding.name} />
       </div>
       {children}

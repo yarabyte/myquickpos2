@@ -26,7 +26,7 @@ type Props = {
 export function ClientFooterNav({ active, onChange, vouchersBadge }: Props) {
   return (
     <nav
-      className="bg-secondary/95 fixed inset-x-0 bottom-0 z-40 border-t border-border/60 backdrop-blur-md"
+      className="bg-background/95 fixed inset-x-0 bottom-0 z-40 border-t border-border/60 shadow-sm backdrop-blur-md"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
       aria-label={fr.client.title}
     >

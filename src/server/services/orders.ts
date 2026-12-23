@@ -832,6 +832,36 @@ export async function applyVoucherToOrder(
     if (!order) throw new Error("NOT_FOUND");
     assertCanAct(order.status, "addLine");
 
+    const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Voucher" WHERE id = ${voucher.id} FOR UPDATE
+    `;
+    if (!lockedRows[0]) throw new Error("VOUCHER_NOT_FOUND");
+    const locked = await tx.voucher.findUniqueOrThrow({
+      where: { id: voucher.id },
+    });
+    if (locked.status !== "ACTIVE") {
+      throw new Error(
+        locked.status === "REDEEMED"
+          ? "VOUCHER_ALREADY_USED"
+          : "VOUCHER_NOT_REDEEMABLE",
+      );
+    }
+
+    const alreadyApplied = await tx.orderLine.findFirst({
+      where: {
+        status: { not: "VOIDED" },
+        order: { status: { in: ["OPEN", "SENT"] } },
+        options: {
+          path: ["voucherPublicToken"],
+          equals: locked.publicToken,
+        },
+      },
+      select: { id: true },
+    });
+    if (alreadyApplied) {
+      throw new Error("VOUCHER_ALREADY_APPLIED");
+    }
+
     const product = await tx.product.findUniqueOrThrow({
       where: { id: voucher.productId },
     });

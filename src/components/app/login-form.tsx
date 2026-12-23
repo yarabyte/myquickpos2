@@ -154,7 +154,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
       <div
         role="tablist"
         aria-label="Mode de connexion"
-        className="bg-muted grid w-full grid-cols-2 gap-1 rounded-lg p-1"
+        className="bg-muted grid w-full grid-cols-2 gap-1 rounded-xl p-1"
       >
         {tabs.map((item) => (
           <button
@@ -163,7 +163,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
             role="tab"
             aria-selected={tab === item.id}
             className={cn(
-              "rounded-md px-2 py-2 text-sm font-medium transition-colors",
+              "min-h-11 rounded-lg px-2 py-2 text-sm font-medium transition-colors",
               tab === item.id
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -185,7 +185,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
               <div className="space-y-2">
                 <Label htmlFor="phone">{fr.login.phoneLabel}</Label>
                 <div className="flex gap-2">
-                  <span className="bg-muted text-muted-foreground flex items-center rounded-md px-3 text-sm">
+                  <span className="bg-secondary text-secondary-foreground flex min-h-12 items-center rounded-xl px-3 text-sm">
                     +237
                   </span>
                   <Input
@@ -201,10 +201,15 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
                     onInput={(e) => {
                       setPhone(e.currentTarget.value);
                     }}
+                    className="min-h-12 rounded-xl"
                   />
                 </div>
               </div>
-              <Button className="w-full" disabled={pending} onClick={sendOtp}>
+              <Button
+                className="min-h-12 w-full rounded-xl"
+                disabled={pending}
+                onClick={sendOtp}
+              >
                 {fr.login.sendOtp}
               </Button>
             </>
@@ -215,7 +220,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
               </p>
               <OtpInput value={otp} onChange={onOtp} disabled={pending} />
               <Button
-                className="w-full"
+                className="min-h-12 w-full rounded-xl"
                 disabled={pending || otp.length !== 6}
                 onClick={() => {
                   verifyOtp(otp);
@@ -225,7 +230,7 @@ export function LoginForm({ initialTab = "pin" }: LoginFormProps) {
               </Button>
               <Button
                 variant="ghost"
-                className="w-full"
+                className="min-h-11 w-full"
                 disabled={pending || cooldown > 0}
                 onClick={sendOtp}
               >

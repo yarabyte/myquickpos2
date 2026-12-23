@@ -19,6 +19,7 @@ import {
   getMyLoyaltyAction,
   offerGiftAction,
 } from "@/app/actions/customer-vouchers";
+import { BrandMark } from "@/components/app/brand-mark";
 import {
   ClientFooterNav,
   type ClientTab,
@@ -48,7 +49,20 @@ type VoucherRow = {
   expiresAt: Date | string | null;
   transferredOnce: boolean;
   redeemedTicketId?: string | null;
+  redeemedAt?: Date | string | null;
 };
+
+const doualaDateTime = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Africa/Douala",
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+function formatVoucherDateTime(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return doualaDateTime.format(date);
+}
 
 function voucherStatusLabel(status: string): string {
   return (
@@ -60,16 +74,16 @@ function voucherStatusLabel(status: string): string {
 function voucherStatusClass(status: string): string {
   switch (status) {
     case "ACTIVE":
-      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-400";
+      return "border-success/30 bg-success/10 text-foreground";
     case "REDEEMED":
       return "border-border bg-muted text-muted-foreground";
     case "EXPIRED":
     case "CANCELLED":
       return "border-destructive/20 bg-destructive/5 text-destructive";
     case "TRANSFER_PENDING":
-      return "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-400";
+      return "border-warning/40 bg-warning/15 text-foreground";
     case "PENDING_PAYMENT":
-      return "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-400";
+      return "border-info/30 bg-info/10 text-foreground";
     default:
       return "";
   }
@@ -222,7 +236,9 @@ function LoyaltyCard({
   return (
     <>
       <div className="flex items-center gap-2">
-        <Sparkles className="text-primary size-4" aria-hidden />
+        <span className="bg-accent text-accent-foreground flex size-8 items-center justify-center rounded-xl">
+          <Sparkles className="size-4" aria-hidden />
+        </span>
         <h2 className="text-sm font-semibold">{fr.client.loyalty}</h2>
       </div>
       {needed > 0 ? (
@@ -254,7 +270,7 @@ function LoyaltyCard({
               : {})}
           >
             <div
-              className="bg-primary h-full rounded-full transition-[width] duration-500"
+              className="bg-accent h-full rounded-full transition-[width] duration-500"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -549,7 +565,7 @@ export function ClientSpace({
   }
 
   const shell =
-    "mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6";
+    "mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6";
 
   if (step === "boot") {
     return (
@@ -566,6 +582,12 @@ export function ClientSpace({
   if (step === "qr" && me) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-5 px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center gap-3">
+          <BrandMark name={restaurantName} logoUrl={logoUrl} size="sm" />
+          <p className="text-sm font-semibold tracking-tight">
+            {restaurantName}
+          </p>
+        </div>
         <div className="space-y-1 text-center">
           <p className="text-muted-foreground text-sm">{fr.client.myNumber}</p>
           <p className="text-3xl font-semibold tracking-tight tabular-nums">
@@ -573,7 +595,7 @@ export function ClientSpace({
           </p>
           <p className="text-muted-foreground text-xs">{fr.client.qrHint}</p>
         </div>
-        <div className="border-border rounded-2xl border bg-white p-4 shadow-sm">
+        <div className="ring-accent/50 rounded-3xl bg-white p-4 shadow-sm ring-2">
           {qrDataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- data URL QR
             <img
@@ -621,31 +643,39 @@ export function ClientSpace({
       >
         {tab === "home" ? (
           <>
-            <header className="flex items-center gap-3 pt-2">
-              <span
-                className="bg-primary text-primary-foreground flex size-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
-                aria-hidden
-              >
-                {initials(me.firstName, me.lastName)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <h1 className="truncate text-xl font-semibold tracking-tight">
-                  {fr.client.hello.replace(
-                    "{name}",
-                    me.firstName?.trim() || displayName,
-                  )}
-                </h1>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <Badge variant="outline" className="font-mono tabular-nums">
-                    {me.customerNumber ?? "—"}
-                  </Badge>
+            <header className="space-y-4 pt-1">
+              <div className="flex items-center gap-3">
+                <BrandMark name={restaurantName} logoUrl={logoUrl} size="sm" />
+                <p className="text-muted-foreground truncate text-sm font-medium">
+                  {restaurantName}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span
+                  className="bg-primary text-primary-foreground flex size-12 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+                  aria-hidden
+                >
+                  {initials(me.firstName, me.lastName)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h1 className="truncate text-2xl font-semibold tracking-tight">
+                    {fr.client.hello.replace(
+                      "{name}",
+                      me.firstName?.trim() || displayName,
+                    )}
+                  </h1>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="font-mono tabular-nums">
+                      {me.customerNumber ?? "—"}
+                    </Badge>
+                  </div>
                 </div>
               </div>
             </header>
 
             <Button
               type="button"
-              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-14 w-full gap-2 text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-14 w-full gap-2 rounded-2xl text-base"
               onClick={() => {
                 setStep("qr");
               }}
@@ -656,7 +686,7 @@ export function ClientSpace({
 
             <button
               type="button"
-              className="border-border bg-card hover:bg-muted/40 w-full space-y-3 rounded-2xl border p-4 text-left shadow-sm transition-colors"
+              className="border-accent/40 bg-card hover:bg-muted/40 w-full space-y-3 rounded-2xl border p-4 text-left shadow-sm transition-colors"
               onClick={() => {
                 setTab("loyalty");
               }}
@@ -809,7 +839,14 @@ export function ClientSpace({
                           {voucherStatusLabel(status)}
                         </Badge>
                       </div>
-                      {v.expiresAt ? (
+                      {status === "REDEEMED" && v.redeemedAt ? (
+                        <p className="text-muted-foreground text-xs tabular-nums">
+                          {fr.client.voucherUsedAt.replace(
+                            "{datetime}",
+                            formatVoucherDateTime(v.redeemedAt),
+                          )}
+                        </p>
+                      ) : v.expiresAt ? (
                         <p className="text-muted-foreground text-xs tabular-nums">
                           Exp. {String(v.expiresAt).slice(0, 10)}
                         </p>
@@ -1197,6 +1234,9 @@ export function ClientSpace({
             setTab(next);
             setGiftFor(null);
             setVoucherQrId(null);
+            if (next === "vouchers" || next === "home" || next === "loyalty") {
+              loadLoyalty();
+            }
           }}
           vouchersBadge={activeVouchers.length}
         />
@@ -1211,24 +1251,7 @@ export function ClientSpace({
     <main className={cn(shell, "gap-5")}>
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          {logoUrl ? (
-            // Logo restaurant local /uploads, SVG possible.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={logoUrl}
-              alt=""
-              width={44}
-              height={44}
-              className="size-11 rounded-2xl object-contain"
-            />
-          ) : (
-            <span
-              className="bg-accent text-accent-foreground flex size-11 items-center justify-center rounded-2xl text-base font-semibold"
-              aria-hidden
-            >
-              {restaurantName.slice(0, 1).toUpperCase()}
-            </span>
-          )}
+          <BrandMark name={restaurantName} logoUrl={logoUrl} size="sm" />
           <p className="truncate text-base font-semibold tracking-tight">
             {restaurantName}
           </p>
@@ -1241,7 +1264,7 @@ export function ClientSpace({
         </Link>
       </header>
 
-      <div className="bg-primary h-1 rounded-full" aria-hidden />
+      <div className="bg-accent h-1 rounded-full" aria-hidden />
 
       <div className="space-y-3">
         <AuthSteps step={authStep} />
@@ -1255,7 +1278,7 @@ export function ClientSpace({
         </div>
       </div>
 
-      <div className="bg-background text-foreground space-y-5 rounded-3xl p-5 shadow-sm">
+      <div className="bg-background text-foreground space-y-5 rounded-3xl p-5 shadow-sm ring-1 ring-border/60">
         {step === "phone" ? (
           <form
             className="flex flex-col gap-4"
@@ -1291,7 +1314,7 @@ export function ClientSpace({
             </div>
             <Button
               type="submit"
-              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full rounded-xl text-base disabled:opacity-70"
               disabled={pending || phone.trim().length < 8}
             >
               {fr.client.sendOtp}
@@ -1317,7 +1340,7 @@ export function ClientSpace({
             </div>
             <Button
               type="submit"
-              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full rounded-xl text-base"
               disabled={pending || code.length !== 6}
             >
               {fr.client.verify}
@@ -1409,7 +1432,7 @@ export function ClientSpace({
             />
             <Button
               type="submit"
-              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full text-base"
+              className="bg-accent text-accent-foreground hover:bg-accent/90 min-h-12 w-full rounded-xl text-base"
               disabled={pending}
             >
               {fr.client.continue}

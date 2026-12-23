@@ -95,6 +95,15 @@
     "Courier New", monospace;
 }
 
+@keyframes qr-scan-line {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(calc(100% - 2px));
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -117,5 +126,28 @@
     --border: oklch(0.92 0.004 286.32);
     --input: oklch(0.92 0.004 286.32);
     color-scheme: light;
+  }
+
+  .public-home,
+  .client-app {
+    --radius: 0.75rem;
+    background-image:
+      radial-gradient(
+        90% 55% at 100% -8%,
+        color-mix(in oklab, var(--accent) 28%, transparent),
+        transparent 58%
+      ),
+      radial-gradient(
+        70% 45% at 0% 108%,
+        color-mix(in oklab, var(--primary) 10%, transparent),
+        transparent 52%
+      );
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .public-home *,
+    .client-app * {
+      transition-duration: 0.01ms !important;
+    }
   }
 }

@@ -9,6 +9,10 @@ import { posEvents } from "@/server/services/pos-events";
 import { invalidateStatsCache } from "@/server/services/stats-cache";
 import type { PrintInstruction } from "@/server/domain/print-payload";
 import { createReceiptPrintJob } from "@/server/services/print-jobs";
+import {
+  uniqueVoucherTokensFromLines,
+  voucherPublicTokenFromOptions,
+} from "@/server/domain/voucher-order-tokens";
 import { redeemVoucherInTx } from "@/server/services/vouchers";
 import { renderTemplate } from "@/server/domain/template-render";
 import { WhatsAppPriority } from "@/server/domain/whatsapp-priority";
@@ -90,10 +94,7 @@ async function freeTableIfIdle(
 }
 
 function linePaidByVoucher(options: unknown): boolean {
-  if (!options || typeof options !== "object") return false;
-  return Boolean(
-    (options as { voucherPublicToken?: string }).voucherPublicToken,
-  );
+  return voucherPublicTokenFromOptions(options) !== null;
 }
 
 export async function collectPayment(
@@ -223,16 +224,38 @@ export async function collectPayment(
             },
           });
 
-          const createdPayments = [];
+          const voucherTokens = new Set(
+            uniqueVoucherTokensFromLines(order.lines),
+          );
           for (const p of input.payments) {
-            let voucherId: string | null = null;
-            if (p.method === "VOUCHER" && p.voucherPublicToken) {
-              const redeemed = await redeemVoucherInTx(
-                tx,
-                p.voucherPublicToken,
-                ticket.id,
-              );
-              voucherId = redeemed.voucherId;
+            const token = p.voucherPublicToken?.trim();
+            if (p.method === "VOUCHER" && token) {
+              voucherTokens.add(token);
+            }
+          }
+
+          const redeemedAt = new Date();
+          const voucherIdByToken = new Map<string, string>();
+          for (const token of voucherTokens) {
+            const redeemed = await redeemVoucherInTx(
+              tx,
+              token,
+              ticket.id,
+              redeemedAt,
+            );
+            voucherIdByToken.set(token, redeemed.voucherId);
+          }
+
+          const createdPayments = [];
+          const tokensPaidAsVoucher = new Set<string>();
+          for (const p of input.payments) {
+            const token = p.voucherPublicToken?.trim();
+            const voucherId =
+              p.method === "VOUCHER" && token
+                ? (voucherIdByToken.get(token) ?? null)
+                : null;
+            if (token && voucherId) {
+              tokensPaidAsVoucher.add(token);
             }
             const payment = await tx.payment.create({
               data: {
@@ -242,6 +265,21 @@ export async function collectPayment(
                 amount: p.amount,
                 reference: p.reference ?? null,
                 idempotencyKey: p.idempotencyKey,
+                voucherId,
+              },
+            });
+            createdPayments.push(payment);
+          }
+
+          for (const [token, voucherId] of voucherIdByToken) {
+            if (tokensPaidAsVoucher.has(token)) continue;
+            const payment = await tx.payment.create({
+              data: {
+                ticketId: ticket.id,
+                orderId: input.orderId,
+                method: "VOUCHER",
+                amount: 0,
+                idempotencyKey: `voucher:${ticket.id}:${voucherId}`,
                 voucherId,
               },
             });

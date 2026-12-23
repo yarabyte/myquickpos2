@@ -64,7 +64,7 @@ export function ClientInstallBanner({ restaurantName }: Props) {
           : fr.client.installHintOther;
 
   return (
-    <aside className="bg-background text-foreground mx-auto mb-3 w-full max-w-md rounded-2xl p-3 shadow-sm">
+    <aside className="bg-background text-foreground mx-auto mb-3 w-full max-w-md rounded-2xl p-3 shadow-sm ring-1 ring-border/60">
       <div className="flex items-start gap-3">
         {/* Icône PWA générée depuis le logo restaurant. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}

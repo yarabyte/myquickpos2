@@ -397,6 +397,7 @@ export async function redeemVoucherInTx(
     data: {
       status: transitionVoucher("ACTIVE", "REDEEM"),
       redeemedTicketId: ticketId,
+      redeemedAt: now,
     },
   });
   return {
@@ -706,6 +707,7 @@ export async function listCustomerVouchers(
       expiresAt: v.expiresAt,
       transferredOnce: v.transferredOnce,
       redeemedTicketId: v.redeemedTicketId,
+      redeemedAt: v.redeemedAt,
     };
   });
 }

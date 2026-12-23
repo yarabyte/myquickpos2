@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Minus, Plus, Ticket } from "lucide-react";
+import { Minus, Plus, ScanLine, Ticket } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { v7 as uuidv7 } from "uuid";
@@ -134,27 +134,29 @@ export function SellVouchersDialog({
     });
   }
 
-  function activate(token: string) {
+  async function activate(
+    token: string,
+  ): Promise<{ ok: boolean; message?: string }> {
     const publicToken = token.trim();
     if (publicToken.length < 10) {
       toast.error(fr.caisse.voucherInvalid);
-      return;
+      return { ok: false, message: fr.caisse.voucherInvalid };
     }
-    startTransition(async () => {
-      try {
-        await activateReservedVoucherAction({
-          publicToken,
-          cashSessionId,
-          idempotencyKey: uuidv7(),
-        });
-        toast.success(fr.caisse.voucherActivated);
-        onOpenChange(false);
-        reset();
-        onCompleted?.();
-      } catch {
-        toast.error(fr.caisse.voucherInvalid);
-      }
-    });
+    try {
+      await activateReservedVoucherAction({
+        publicToken,
+        cashSessionId,
+        idempotencyKey: uuidv7(),
+      });
+      toast.success(fr.caisse.voucherActivated);
+      onOpenChange(false);
+      reset();
+      onCompleted?.();
+      return { ok: true };
+    } catch {
+      toast.error(fr.caisse.voucherInvalid);
+      return { ok: false, message: fr.caisse.voucherInvalid };
+    }
   }
 
   return (
@@ -353,11 +355,12 @@ export function SellVouchersDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11"
+                  className="h-11 gap-1.5"
                   onClick={() => {
                     setScanActivate(true);
                   }}
                 >
+                  <ScanLine className="size-4" aria-hidden />
                   QR
                 </Button>
                 <Button type="submit" className="h-11" disabled={pending}>
@@ -392,13 +395,15 @@ export function SellVouchersDialog({
 
       {scanActivate ? (
         <QrScanner
+          title={fr.caisse.voucherActivate}
+          hint={fr.caisse.voucherActivateHint}
+          manualPlaceholder={fr.caisse.voucherTokenPlaceholder}
           onClose={() => {
             setScanActivate(false);
           }}
-          onScan={(token) => {
-            setScanActivate(false);
+          onScan={async (token) => {
             setActivateToken(token);
-            activate(token);
+            return activate(token);
           }}
         />
       ) : null}

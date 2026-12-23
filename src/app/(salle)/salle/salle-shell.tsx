@@ -26,7 +26,7 @@ import {
 import { verifyPinAction } from "@/app/actions/pin";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { ManagerApprovalDialog } from "@/components/app/manager-approval-dialog";
-import { CustomerIdentify } from "@/components/app/customer-identify";
+import { OrderCustomerBar } from "@/components/app/order-customer-bar";
 import { VoucherValidatePanel } from "@/components/app/voucher-validate-panel";
 import { LanHubSettings } from "@/components/app/lan-hub-settings";
 import { OfflineRuntime } from "@/components/app/offline-runtime";
@@ -116,6 +116,13 @@ function mapServerOrder(raw: {
   partyLabel?: string | null;
   billRequestedAt?: Date | string | null;
   table?: { number: number } | null;
+  customerId?: string | null;
+  customer?: {
+    id: string;
+    customerNumber: string | null;
+    firstName: string | null;
+    lastName: string | null;
+  } | null;
   lines: Array<{
     id: string;
     qty: number;
@@ -158,6 +165,8 @@ function mapServerOrder(raw: {
     totalTtc: orderLinesTotal(lines),
     ...(raw.partyLabel ? { partyLabel: raw.partyLabel } : {}),
     billRequested: Boolean(raw.billRequestedAt),
+    customerId: raw.customerId ?? raw.customer?.id ?? null,
+    customer: raw.customer ?? null,
   };
 }
 
@@ -1413,14 +1422,48 @@ export function SalleShell({
   const ticketFooter = (
     <div className="mt-3 flex flex-col gap-2">
       {order ? (
-        <VoucherValidatePanel
-          orderId={order.id}
-          expectedVersion={order.version}
-          disabled={pending}
-          onApplied={() => {
-            void refreshCurrentOrder();
-          }}
-        />
+        <>
+          <OrderCustomerBar
+            orderId={order.id}
+            expectedVersion={order.version}
+            customer={order.customer}
+            disabled={pending || order.hub === true}
+            onAttached={(customer, nextVersion) => {
+              setOrder((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      version: nextVersion,
+                      customerId: customer.id,
+                      customer,
+                    }
+                  : prev,
+              );
+              void refreshCurrentOrder();
+            }}
+            onDetached={(nextVersion) => {
+              setOrder((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      version: nextVersion,
+                      customerId: null,
+                      customer: null,
+                    }
+                  : prev,
+              );
+              void refreshCurrentOrder();
+            }}
+          />
+          <VoucherValidatePanel
+            orderId={order.id}
+            expectedVersion={order.version}
+            disabled={pending}
+            onApplied={() => {
+              void refreshCurrentOrder();
+            }}
+          />
+        </>
       ) : null}
       {order?.billRequested ? (
         <Button type="button" className="h-12 text-base" onClick={backToFloor}>
@@ -1694,16 +1737,6 @@ export function SalleShell({
               />
             ))
           )}
-        </div>
-
-        <div className="hidden lg:block">
-          <CustomerIdentify
-            onSelect={(c) => {
-              toast.success(
-                `${c.customerNumber ?? ""} ${c.firstName ?? ""} ${c.lastName ?? ""}`.trim(),
-              );
-            }}
-          />
         </div>
       </section>
 

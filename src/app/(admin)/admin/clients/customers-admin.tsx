@@ -664,26 +664,28 @@ export function CustomersAdmin() {
 
       {showScanner ? (
         <QrScanner
+          title={fr.customers.scanQr}
+          hint={fr.customers.scanCustomerHint}
+          manualPlaceholder={fr.customers.scanCustomerManual}
           onClose={() => {
             setShowScanner(false);
           }}
-          onScan={(token) => {
-            setShowScanner(false);
-            startTransition(async () => {
-              try {
-                const customer = await resolveCustomerQrAction({ token });
-                const name =
-                  `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim();
-                toast.success(
-                  fr.customers.qrFound
-                    .replace("{number}", customer.customerNumber ?? "")
-                    .replace("{name}", name || "—"),
-                );
-                router.push(`/admin/clients/${customer.id}`);
-              } catch {
-                toast.error(fr.customers.qrInvalid);
-              }
-            });
+          onScan={async (token) => {
+            try {
+              const customer = await resolveCustomerQrAction({ token });
+              const name =
+                `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim();
+              toast.success(
+                fr.customers.qrFound
+                  .replace("{number}", customer.customerNumber ?? "")
+                  .replace("{name}", name || "—"),
+              );
+              router.push(`/admin/clients/${customer.id}`);
+              return { ok: true };
+            } catch {
+              toast.error(fr.customers.qrInvalid);
+              return { ok: false, message: fr.customers.qrInvalid };
+            }
           }}
         />
       ) : null}

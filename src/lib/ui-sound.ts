@@ -28,6 +28,13 @@ function getAudioContext(): AudioContext | null {
   return sharedCtx;
 }
 
+/** Resume AudioContext after a user gesture (open scanner, tap). */
+export function unlockUiAudio(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  void ctx.resume();
+}
+
 function playTones(tones: readonly Tone[]): void {
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -66,6 +73,27 @@ export function playOrderSentSound(): void {
       duration: 0.14,
       gain: 0.1,
       type: "sine",
+    },
+  ]);
+}
+
+/** Short high beep — QR / voucher accepted. */
+export function playScanAcceptedSound(): void {
+  playTones([
+    { frequency: 1480, startAt: 0, duration: 0.09, gain: 0.12, type: "square" },
+  ]);
+}
+
+/** Double low buzz — QR / voucher refused. */
+export function playScanRejectedSound(): void {
+  playTones([
+    { frequency: 280, startAt: 0, duration: 0.11, gain: 0.13, type: "square" },
+    {
+      frequency: 220,
+      startAt: 0.14,
+      duration: 0.16,
+      gain: 0.14,
+      type: "square",
     },
   ]);
 }

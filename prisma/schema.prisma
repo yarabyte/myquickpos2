@@ -783,6 +783,7 @@ model Voucher {
   purchasedTicketId String?
   expiresAt         DateTime?
   redeemedTicketId  String?
+  redeemedAt        DateTime?
   transferredOnce   Boolean           @default(false)
   priceTtcSnapshot  Int               @default(0)
   createdAt         DateTime          @default(now())

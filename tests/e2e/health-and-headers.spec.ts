@@ -27,7 +27,7 @@ test.describe("santé et sécurité", () => {
     }
 
     await expect(
-      page.getByRole("heading", { name: "MyQuickPOS" }),
+      page.getByRole("heading", { name: "Connexion staff" }),
     ).toBeVisible();
 
     const accessibility = await new AxeBuilder({ page })

@@ -86,6 +86,7 @@ describe("getCustomerAdminDetail", () => {
             expiresAt: new Date("2026-12-31T00:00:00.000Z"),
             transferredOnce: false,
             redeemedTicketId: null,
+            redeemedAt: null,
             product: { name: "Buffet soir" },
           },
         ]),

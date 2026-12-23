@@ -3,15 +3,7 @@ import { redirect } from "next/navigation";
 import { PublicHome } from "@/components/app/public-home";
 import { fr } from "@/i18n/fr";
 import { prisma } from "@/lib/db";
-import { isSafeUploadFilename } from "@/server/services/upload-files";
-
-function publicLogoUrl(logoUrl: string | null | undefined): string | null {
-  if (!logoUrl?.startsWith("/uploads/")) {
-    return null;
-  }
-  const filename = logoUrl.slice("/uploads/".length);
-  return isSafeUploadFilename(filename) ? logoUrl : null;
-}
+import { publicLogoUrl } from "@/lib/public-logo";
 
 async function loadPublicHome() {
   try {

@@ -66,6 +66,7 @@ export const applyVoucherToOrderAction = createAction({
         reason === "VOUCHER_NOT_FOUND" ||
         reason === "VOUCHER_EXPIRED" ||
         reason === "VOUCHER_ALREADY_USED" ||
+        reason === "VOUCHER_ALREADY_APPLIED" ||
         reason === "VOUCHER_NOT_REDEEMABLE" ||
         reason === "TRANSFER_EXPIRED" ||
         reason === "TRANSFER_RACE" ||

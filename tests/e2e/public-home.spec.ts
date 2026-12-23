@@ -31,7 +31,7 @@ test.describe("page d'accueil publique", () => {
     await page.getByRole("link", { name: "Espace équipe" }).click();
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await expect(
-      page.getByRole("heading", { name: "MyQuickPOS" }),
+      page.getByRole("heading", { name: "Connexion staff" }),
     ).toBeVisible();
   });
 

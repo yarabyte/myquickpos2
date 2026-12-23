@@ -10,7 +10,7 @@ test.describe("impression (smoke)", () => {
   }) => {
     await page.goto("/login");
     await expect(
-      page.getByRole("heading", { name: /MyQuickPOS/i }),
+      page.getByRole("heading", { name: /Connexion staff/i }),
     ).toBeVisible();
   });
 });

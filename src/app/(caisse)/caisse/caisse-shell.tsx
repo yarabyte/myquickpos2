@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   useCallback,
   useEffect,
@@ -14,6 +15,7 @@ import {
   ChevronUp,
   Minus,
   Plus,
+  ScanLine,
   Search,
   Store,
   Ticket,
@@ -47,6 +49,11 @@ import { LanHubSettings } from "@/components/app/lan-hub-settings";
 import { useLanCashierBridge } from "@/components/app/use-lan-cashier";
 import { OrderCustomerBar } from "@/components/app/order-customer-bar";
 import { SellVouchersDialog } from "@/components/app/sell-vouchers-dialog";
+
+const QrScanner = dynamic(
+  () => import("@/components/app/qr-scanner").then((m) => m.QrScanner),
+  { ssr: false },
+);
 import { OrderTicket, orderLinesTotal } from "@/components/app/order-ticket";
 import { PaymentPad, type PaymentDraft } from "@/components/app/payment-pad";
 import { ProductTile } from "@/components/app/product-tile";
@@ -310,6 +317,7 @@ export function CaisseShell({
   const [workMode, setWorkMode] = useState<"catalog" | "pay">("catalog");
   const [pending, startTransition] = useTransition();
   const [voucherToken, setVoucherToken] = useState("");
+  const [voucherScanOpen, setVoucherScanOpen] = useState(false);
   const [sellVouchersOpen, setSellVouchersOpen] = useState(false);
   const [pendingVoucherToken, setPendingVoucherToken] = useState<string | null>(
     null,
@@ -1469,6 +1477,40 @@ export function CaisseShell({
     ? pendingCollect.drafts.reduce((s, d) => s + d.amount, 0)
     : 0;
 
+  async function applyCaisseVoucher(
+    raw: string,
+  ): Promise<{ ok: boolean; message?: string }> {
+    if (order == null) {
+      return { ok: false, message: fr.caisse.voucherInvalid };
+    }
+    const publicToken = raw.trim();
+    if (publicToken.length < 6) {
+      toast.error(fr.caisse.voucherInvalid);
+      return { ok: false, message: fr.caisse.voucherInvalid };
+    }
+    try {
+      const applied = await applyVoucherToOrderAction({
+        orderId: order.id,
+        publicToken,
+        expectedVersion: order.version,
+      });
+      if (!applied.ok) {
+        toast.error(fr.caisse.voucherInvalid);
+        return { ok: false, message: fr.caisse.voucherInvalid };
+      }
+      setPendingVoucherToken(applied.voucherPublicToken);
+      setVoucherToken("");
+      toast.success(fr.caisse.voucherApplied);
+      setOrder((prev) =>
+        prev ? { ...prev, version: prev.version + 1 } : prev,
+      );
+      return { ok: true };
+    } catch {
+      toast.error(fr.caisse.voucherInvalid);
+      return { ok: false, message: fr.caisse.voucherInvalid };
+    }
+  }
+
   const paymentPanel = order ? (
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
       <OrderCustomerBar
@@ -1584,41 +1626,54 @@ export function CaisseShell({
               {fr.caisse.voucherSell}
             </Button>
             <form
-              className="flex gap-2"
+              className="flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 startTransition(async () => {
-                  try {
-                    const applied = await applyVoucherToOrderAction({
-                      orderId: order.id,
-                      publicToken: voucherToken.trim(),
-                      expectedVersion: order.version,
-                    });
-                    if (!applied.ok) {
-                      toast.error(fr.caisse.voucherInvalid);
-                      return;
-                    }
-                    setPendingVoucherToken(applied.voucherPublicToken);
-                    setVoucherToken("");
-                    toast.success(fr.caisse.voucherApplied);
-                    setOrder((prev) =>
-                      prev ? { ...prev, version: prev.version + 1 } : prev,
-                    );
-                  } catch {
-                    toast.error(fr.caisse.voucherInvalid);
-                  }
+                  await applyCaisseVoucher(voucherToken);
                 });
               }}
             >
-              <Input
-                placeholder={fr.caisse.voucherApplyPlaceholder}
-                value={voucherToken}
-                onChange={(e) => setVoucherToken(e.target.value)}
-              />
-              <Button type="submit" variant="outline" disabled={pending}>
+              <div className="flex gap-2">
+                <Input
+                  className="h-11 min-w-0 flex-1"
+                  placeholder={fr.caisse.voucherApplyPlaceholder}
+                  value={voucherToken}
+                  onChange={(e) => setVoucherToken(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 shrink-0 gap-1.5"
+                  disabled={pending}
+                  onClick={() => {
+                    setVoucherScanOpen(true);
+                  }}
+                >
+                  <ScanLine className="size-4" aria-hidden />
+                  QR
+                </Button>
+              </div>
+              <Button
+                type="submit"
+                variant="outline"
+                className="h-11"
+                disabled={pending}
+              >
                 {fr.caisse.voucherApply}
               </Button>
             </form>
+            {voucherScanOpen ? (
+              <QrScanner
+                title={fr.caisse.voucherScan}
+                hint={fr.scanner.hintVoucher}
+                manualPlaceholder={fr.caisse.voucherApplyPlaceholder}
+                onClose={() => {
+                  setVoucherScanOpen(false);
+                }}
+                onScan={(token) => applyCaisseVoucher(token)}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
